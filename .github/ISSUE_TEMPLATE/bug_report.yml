@@ -1,0 +1,56 @@
+name: Bug Report
+description: Report an unexpected behavior, wrong arithmetic result, or build/lint issue
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: Affected Module
+      options:
+        - umath
+        - umath-ffm
+        - umath-lint
+        - Build / Infrastructure
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: umath Version
+      placeholder: "e.g. 0.1.0 or commit SHA"
+    validations:
+      required: true
+
+  - type: input
+    id: jdk
+    attributes:
+      label: JDK Version & Vendor
+      placeholder: "e.g. Temurin 21.0.5, OpenJDK 8u432"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Describe the bug clearly and concisely.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproducer
+    attributes:
+      label: Minimal Reproducer
+      description: Provide a minimal code snippet, input values, or command to reproduce the issue.
+      render: java
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: Explain what you expected to happen and what actually happened (including stack traces or compiler diagnostics if relevant).
+    validations:
+      required: true
