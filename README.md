@@ -185,9 +185,9 @@ The core artifact is a multi-release JAR with an identical public API on every J
 <!-- x-release-please-start-version -->
 | Coordinate | Minimum | JPMS module |
 | --- | --- | --- |
-| `implementation("dev.gateguardian:umath:0.1.0")` | Java 8 | `dev.gateguardian.umath` |
-| `implementation("dev.gateguardian:umath-ffm:0.1.0")` | Java 22 | `dev.gateguardian.umath.ffm` |
-| `annotationProcessor("dev.gateguardian:umath-lint:0.1.0")` | javac 17 | `dev.gateguardian.umath.lint` |
+| `implementation("dev.gateguardian:umath:1.0.0")` | Java 8 | `dev.gateguardian.umath` |
+| `implementation("dev.gateguardian:umath-ffm:1.0.0")` | Java 22 | `dev.gateguardian.umath.ffm` |
+| `annotationProcessor("dev.gateguardian:umath-lint:1.0.0")` | javac 17 | `dev.gateguardian.umath.lint` |
 <!-- x-release-please-end -->
 
 ### Foreign Memory (`umath-ffm`)
