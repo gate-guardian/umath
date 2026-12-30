@@ -30,7 +30,7 @@ import javax.lang.model.type.TypeMirror;
 import org.jspecify.annotations.Nullable;
 
 final class UnsignedTypeResolver {
-    private static final String UNSIGNED_FQN = "dev.gateguardian.umath.annotation.Unsigned";
+    private static final String UNSIGNED_FQN = "dev.gateguardian.umath.Unsigned";
 
     enum Width {
         BYTE(8),

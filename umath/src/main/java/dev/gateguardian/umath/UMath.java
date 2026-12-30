@@ -2,7 +2,6 @@
 
 package dev.gateguardian.umath;
 
-import dev.gateguardian.umath.annotation.Unsigned;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
@@ -14,11 +13,12 @@ import java.nio.ByteOrder;
  * and sign-extends {@code b}. To widen explicitly, use {@link #toUnsignedInt(byte)}
  * or {@link #toUnsignedLong(int)}.
  *
- * <p>Addition, subtraction and multiplication use explicit overflow semantics.
+ * <p>Choose how to handle overflow and underflow for addition, subtraction and multiplication.
  * <ul>
- *   <li>{@code wrapping*} &mdash; modular arithmetic modulo 2<sup>W</sup>.</li>
- *   <li>{@code saturating*} &mdash; clamps results to {@code [0, MAX]}.</li>
- *   <li>{@code strict*} &mdash; throws {@link ArithmeticException} on overflow or underflow.</li>
+ *   <li>{@code add}, {@code sub} and {@code mul} wrap modulo 2<sup>W</sup>
+ *       for operands of width W.</li>
+ *   <li>Methods ending in {@code Saturated} clamp results to {@code [0, MAX]}.</li>
+ *   <li>Methods ending in {@code Exact} throw {@link ArithmeticException}.</li>
  *   <li>{@code checked*} &mdash; widens {@code byte}/{@code short} to {@code int} (sentinel
  *       {@code -1}) and {@code int} to {@code long} (sentinel {@code -1L}).</li>
  * </ul>
@@ -32,240 +32,246 @@ public final class UMath {
     private UMath() {}
 
     /** Returns {@code (a + b) mod 2^8}. */
-    public static @Unsigned byte wrappingAdd(@Unsigned byte a, @Unsigned byte b) {
+    public static @Unsigned byte add(@Unsigned byte a, @Unsigned byte b) {
         return (byte) (a + b);
     }
 
     /** Returns {@code (a + b) mod 2^16}. */
-    public static @Unsigned short wrappingAdd(@Unsigned short a, @Unsigned short b) {
+    public static @Unsigned short add(@Unsigned short a, @Unsigned short b) {
         return (short) (a + b);
     }
 
     /** Returns {@code (a + b) mod 2^32}. */
-    public static @Unsigned int wrappingAdd(@Unsigned int a, @Unsigned int b) {
+    public static @Unsigned int add(@Unsigned int a, @Unsigned int b) {
         return a + b;
     }
 
     /** Returns {@code (a + b) mod 2^64}. */
-    public static @Unsigned long wrappingAdd(@Unsigned long a, @Unsigned long b) {
+    public static @Unsigned long add(@Unsigned long a, @Unsigned long b) {
         return a + b;
     }
 
     /** Returns {@code (a - b) mod 2^8}. */
-    public static @Unsigned byte wrappingSub(@Unsigned byte a, @Unsigned byte b) {
+    public static @Unsigned byte sub(@Unsigned byte a, @Unsigned byte b) {
         return (byte) (a - b);
     }
 
     /** Returns {@code (a - b) mod 2^16}. */
-    public static @Unsigned short wrappingSub(@Unsigned short a, @Unsigned short b) {
+    public static @Unsigned short sub(@Unsigned short a, @Unsigned short b) {
         return (short) (a - b);
     }
 
     /** Returns {@code (a - b) mod 2^32}. */
-    public static @Unsigned int wrappingSub(@Unsigned int a, @Unsigned int b) {
+    public static @Unsigned int sub(@Unsigned int a, @Unsigned int b) {
         return a - b;
     }
 
     /** Returns {@code (a - b) mod 2^64}. */
-    public static @Unsigned long wrappingSub(@Unsigned long a, @Unsigned long b) {
+    public static @Unsigned long sub(@Unsigned long a, @Unsigned long b) {
         return a - b;
     }
 
     /** Returns {@code (a * b) mod 2^8}. */
-    public static @Unsigned byte wrappingMul(@Unsigned byte a, @Unsigned byte b) {
+    public static @Unsigned byte mul(@Unsigned byte a, @Unsigned byte b) {
         return (byte) (a * b);
     }
 
     /** Returns {@code (a * b) mod 2^16}. */
-    public static @Unsigned short wrappingMul(@Unsigned short a, @Unsigned short b) {
+    public static @Unsigned short mul(@Unsigned short a, @Unsigned short b) {
         return (short) (a * b);
     }
 
     /** Returns {@code (a * b) mod 2^32}. */
-    public static @Unsigned int wrappingMul(@Unsigned int a, @Unsigned int b) {
+    public static @Unsigned int mul(@Unsigned int a, @Unsigned int b) {
         return a * b;
     }
 
     /** Returns {@code (a * b) mod 2^64}. */
-    public static @Unsigned long wrappingMul(@Unsigned long a, @Unsigned long b) {
+    public static @Unsigned long mul(@Unsigned long a, @Unsigned long b) {
         return a * b;
     }
 
     /** Returns {@code min(a + b, 255)}. */
-    public static @Unsigned byte saturatingAdd(@Unsigned byte a, @Unsigned byte b) {
-        return willAddOverflow(a, b) ? -1 : wrappingAdd(a, b);
+    public static @Unsigned byte addSaturated(@Unsigned byte a, @Unsigned byte b) {
+        return (byte) Math.min((a & 0xFF) + (b & 0xFF), 0xFF);
     }
 
     /** Returns {@code min(a + b, 65535)}. */
-    public static @Unsigned short saturatingAdd(@Unsigned short a, @Unsigned short b) {
-        return willAddOverflow(a, b) ? -1 : wrappingAdd(a, b);
+    public static @Unsigned short addSaturated(@Unsigned short a, @Unsigned short b) {
+        return (short) Math.min((a & 0xFFFF) + (b & 0xFFFF), 0xFFFF);
     }
 
     /** Returns {@code min(a + b, 2^32 - 1)}. */
-    public static @Unsigned int saturatingAdd(@Unsigned int a, @Unsigned int b) {
-        return willAddOverflow(a, b) ? -1 : wrappingAdd(a, b);
+    public static @Unsigned int addSaturated(@Unsigned int a, @Unsigned int b) {
+        return (int) Math.min((a & 0xFFFF_FFFFL) + (b & 0xFFFF_FFFFL), 0xFFFF_FFFFL);
     }
 
     /** Returns {@code min(a + b, 2^64 - 1)}. */
-    public static @Unsigned long saturatingAdd(@Unsigned long a, @Unsigned long b) {
-        return willAddOverflow(a, b) ? -1L : wrappingAdd(a, b);
+    public static @Unsigned long addSaturated(@Unsigned long a, @Unsigned long b) {
+        long sum = a + b;
+        return lt(sum, a) ? -1L : sum;
     }
 
     /** Adds a signed offset to unsigned {@code a}, clamping to {@code [0, 255]}. */
-    public static @Unsigned byte saturatingAddSigned(@Unsigned byte a, int delta) {
+    public static @Unsigned byte offsetSaturated(@Unsigned byte a, int delta) {
         return (byte) Math.min(0xFFL, Math.max(0L, toUnsignedLong(a) + delta));
     }
 
     /** Adds a signed offset to unsigned {@code a}, clamping to {@code [0, 65535]}. */
-    public static @Unsigned short saturatingAddSigned(@Unsigned short a, int delta) {
+    public static @Unsigned short offsetSaturated(@Unsigned short a, int delta) {
         return (short) Math.min(0xFFFFL, Math.max(0L, toUnsignedLong(a) + delta));
     }
 
     /** Adds a signed offset to unsigned {@code a}, clamping to {@code [0, 2^32 - 1]}. */
-    public static @Unsigned int saturatingAddSigned(@Unsigned int a, int delta) {
+    public static @Unsigned int offsetSaturated(@Unsigned int a, int delta) {
         return (int) Math.min(0xFFFF_FFFFL, Math.max(0L, toUnsignedLong(a) + delta));
     }
 
     /** Adds a signed offset to unsigned {@code a}, clamping to {@code [0, 2^64 - 1]}. */
-    public static @Unsigned long saturatingAddSigned(@Unsigned long a, long delta) {
+    public static @Unsigned long offsetSaturated(@Unsigned long a, long delta) {
         // Negating Long.MIN_VALUE gives the unsigned magnitude 2^63 in raw bits.
-        return delta < 0L ? saturatingSub(a, -delta) : saturatingAdd(a, delta);
+        return delta < 0L ? subSaturated(a, -delta) : addSaturated(a, delta);
     }
 
     /** Returns {@code max(a - b, 0)}. */
-    public static @Unsigned byte saturatingSub(@Unsigned byte a, @Unsigned byte b) {
-        return willSubUnderflow(a, b) ? 0 : wrappingSub(a, b);
+    public static @Unsigned byte subSaturated(@Unsigned byte a, @Unsigned byte b) {
+        return (byte) Math.max((a & 0xFF) - (b & 0xFF), 0);
     }
 
     /** Returns {@code max(a - b, 0)}. */
-    public static @Unsigned short saturatingSub(@Unsigned short a, @Unsigned short b) {
-        return willSubUnderflow(a, b) ? 0 : wrappingSub(a, b);
+    public static @Unsigned short subSaturated(@Unsigned short a, @Unsigned short b) {
+        return (short) Math.max((a & 0xFFFF) - (b & 0xFFFF), 0);
     }
 
     /** Returns {@code max(a - b, 0)}. */
-    public static @Unsigned int saturatingSub(@Unsigned int a, @Unsigned int b) {
-        return willSubUnderflow(a, b) ? 0 : wrappingSub(a, b);
+    public static @Unsigned int subSaturated(@Unsigned int a, @Unsigned int b) {
+        return (int) Math.max((a & 0xFFFF_FFFFL) - (b & 0xFFFF_FFFFL), 0L);
     }
 
     /** Returns {@code max(a - b, 0)}. */
-    public static @Unsigned long saturatingSub(@Unsigned long a, @Unsigned long b) {
-        return willSubUnderflow(a, b) ? 0L : wrappingSub(a, b);
+    public static @Unsigned long subSaturated(@Unsigned long a, @Unsigned long b) {
+        return subUnderflows(a, b) ? 0L : sub(a, b);
     }
 
     /** Returns {@code min(a * b, 255)}. */
-    public static @Unsigned byte saturatingMul(@Unsigned byte a, @Unsigned byte b) {
-        return willMulOverflow(a, b) ? -1 : wrappingMul(a, b);
+    public static @Unsigned byte mulSaturated(@Unsigned byte a, @Unsigned byte b) {
+        return (byte) Math.min((a & 0xFF) * (b & 0xFF), 0xFF);
     }
 
     /** Returns {@code min(a * b, 65535)}. */
-    public static @Unsigned short saturatingMul(@Unsigned short a, @Unsigned short b) {
-        return willMulOverflow(a, b) ? -1 : wrappingMul(a, b);
+    public static @Unsigned short mulSaturated(@Unsigned short a, @Unsigned short b) {
+        int product = mulFull(a, b);
+        return (product >>> 16) != 0 ? -1 : (short) product;
     }
 
     /** Returns {@code min(a * b, 2^32 - 1)}. */
-    public static @Unsigned int saturatingMul(@Unsigned int a, @Unsigned int b) {
-        return willMulOverflow(a, b) ? -1 : wrappingMul(a, b);
+    public static @Unsigned int mulSaturated(@Unsigned int a, @Unsigned int b) {
+        long product = mulFull(a, b);
+        return (product >>> 32) != 0L ? -1 : (int) product;
     }
 
     /** Returns {@code min(a * b, 2^64 - 1)}. */
-    public static @Unsigned long saturatingMul(@Unsigned long a, @Unsigned long b) {
-        return willMulOverflow(a, b) ? -1L : wrappingMul(a, b);
+    public static @Unsigned long mulSaturated(@Unsigned long a, @Unsigned long b) {
+        return mulOverflows(a, b) ? -1L : mul(a, b);
     }
 
     /** Returns {@code a + b}, throwing {@link ArithmeticException} on u8 overflow. */
-    public static @Unsigned byte strictAdd(@Unsigned byte a, @Unsigned byte b) {
-        if (willAddOverflow(a, b)) {
+    public static @Unsigned byte addExact(@Unsigned byte a, @Unsigned byte b) {
+        if (addOverflows(a, b)) {
             throw new ArithmeticException("u8 add overflow");
         }
-        return wrappingAdd(a, b);
+        return add(a, b);
     }
 
     /** Returns {@code a + b}, throwing {@link ArithmeticException} on u16 overflow. */
-    public static @Unsigned short strictAdd(@Unsigned short a, @Unsigned short b) {
-        if (willAddOverflow(a, b)) {
+    public static @Unsigned short addExact(@Unsigned short a, @Unsigned short b) {
+        if (addOverflows(a, b)) {
             throw new ArithmeticException("u16 add overflow");
         }
-        return wrappingAdd(a, b);
+        return add(a, b);
     }
 
     /** Returns {@code a + b}, throwing {@link ArithmeticException} on u32 overflow. */
-    public static @Unsigned int strictAdd(@Unsigned int a, @Unsigned int b) {
-        if (willAddOverflow(a, b)) {
+    public static @Unsigned int addExact(@Unsigned int a, @Unsigned int b) {
+        if (addOverflows(a, b)) {
             throw new ArithmeticException("u32 add overflow");
         }
-        return wrappingAdd(a, b);
+        return add(a, b);
     }
 
     /** Returns {@code a + b}, throwing {@link ArithmeticException} on u64 overflow. */
-    public static @Unsigned long strictAdd(@Unsigned long a, @Unsigned long b) {
-        if (willAddOverflow(a, b)) {
+    public static @Unsigned long addExact(@Unsigned long a, @Unsigned long b) {
+        if (addOverflows(a, b)) {
             throw new ArithmeticException("u64 add overflow");
         }
-        return wrappingAdd(a, b);
+        return add(a, b);
     }
 
     /** Returns {@code a - b}, throwing {@link ArithmeticException} on u8 underflow. */
-    public static @Unsigned byte strictSub(@Unsigned byte a, @Unsigned byte b) {
-        if (willSubUnderflow(a, b)) {
+    public static @Unsigned byte subExact(@Unsigned byte a, @Unsigned byte b) {
+        if (subUnderflows(a, b)) {
             throw new ArithmeticException("u8 sub underflow");
         }
-        return wrappingSub(a, b);
+        return sub(a, b);
     }
 
     /** Returns {@code a - b}, throwing {@link ArithmeticException} on u16 underflow. */
-    public static @Unsigned short strictSub(@Unsigned short a, @Unsigned short b) {
-        if (willSubUnderflow(a, b)) {
+    public static @Unsigned short subExact(@Unsigned short a, @Unsigned short b) {
+        if (subUnderflows(a, b)) {
             throw new ArithmeticException("u16 sub underflow");
         }
-        return wrappingSub(a, b);
+        return sub(a, b);
     }
 
     /** Returns {@code a - b}, throwing {@link ArithmeticException} on u32 underflow. */
-    public static @Unsigned int strictSub(@Unsigned int a, @Unsigned int b) {
-        if (willSubUnderflow(a, b)) {
+    public static @Unsigned int subExact(@Unsigned int a, @Unsigned int b) {
+        if (subUnderflows(a, b)) {
             throw new ArithmeticException("u32 sub underflow");
         }
-        return wrappingSub(a, b);
+        return sub(a, b);
     }
 
     /** Returns {@code a - b}, throwing {@link ArithmeticException} on u64 underflow. */
-    public static @Unsigned long strictSub(@Unsigned long a, @Unsigned long b) {
-        if (willSubUnderflow(a, b)) {
+    public static @Unsigned long subExact(@Unsigned long a, @Unsigned long b) {
+        if (subUnderflows(a, b)) {
             throw new ArithmeticException("u64 sub underflow");
         }
-        return wrappingSub(a, b);
+        return sub(a, b);
     }
 
     /** Returns {@code a * b}, throwing {@link ArithmeticException} on u8 overflow. */
-    public static @Unsigned byte strictMul(@Unsigned byte a, @Unsigned byte b) {
-        if (willMulOverflow(a, b)) {
+    public static @Unsigned byte mulExact(@Unsigned byte a, @Unsigned byte b) {
+        int product = (a & 0xFF) * (b & 0xFF);
+        if (product > 0xFF) {
             throw new ArithmeticException("u8 mul overflow");
         }
-        return wrappingMul(a, b);
+        return (byte) product;
     }
 
     /** Returns {@code a * b}, throwing {@link ArithmeticException} on u16 overflow. */
-    public static @Unsigned short strictMul(@Unsigned short a, @Unsigned short b) {
-        if (willMulOverflow(a, b)) {
+    public static @Unsigned short mulExact(@Unsigned short a, @Unsigned short b) {
+        int product = mulFull(a, b);
+        if ((product >>> 16) != 0) {
             throw new ArithmeticException("u16 mul overflow");
         }
-        return wrappingMul(a, b);
+        return (short) product;
     }
 
     /** Returns {@code a * b}, throwing {@link ArithmeticException} on u32 overflow. */
-    public static @Unsigned int strictMul(@Unsigned int a, @Unsigned int b) {
-        if (willMulOverflow(a, b)) {
+    public static @Unsigned int mulExact(@Unsigned int a, @Unsigned int b) {
+        long product = mulFull(a, b);
+        if ((product >>> 32) != 0L) {
             throw new ArithmeticException("u32 mul overflow");
         }
-        return wrappingMul(a, b);
+        return (int) product;
     }
 
     /** Returns {@code a * b}, throwing {@link ArithmeticException} on u64 overflow. */
-    public static @Unsigned long strictMul(@Unsigned long a, @Unsigned long b) {
-        if (willMulOverflow(a, b)) {
+    public static @Unsigned long mulExact(@Unsigned long a, @Unsigned long b) {
+        if (mulOverflows(a, b)) {
             throw new ArithmeticException("u64 mul overflow");
         }
-        return wrappingMul(a, b);
+        return mul(a, b);
     }
 
     /** Returns {@code a + b} in {@code [0, 255]}, or {@code -1} on overflow. */
@@ -312,104 +318,104 @@ public final class UMath {
 
     /** Returns {@code a * b} in {@code [0, 65535]}, or {@code -1} on overflow. */
     public static int checkedMul(@Unsigned short a, @Unsigned short b) {
-        int product = wideningMul(a, b);
+        int product = mulFull(a, b);
         return (product >>> 16) != 0 ? -1 : product;
     }
 
     /** Returns {@code a * b} in {@code [0, 0xFFFF_FFFFL]}, or {@code -1L} on overflow. */
     public static long checkedMul(@Unsigned int a, @Unsigned int b) {
-        long p = wideningMul(a, b);
+        long p = mulFull(a, b);
         return (p >>> 32) != 0L ? -1L : p;
     }
 
     /** Returns {@code true} if unsigned {@code byte} addition {@code a + b} overflows. */
-    public static boolean willAddOverflow(@Unsigned byte a, @Unsigned byte b) {
+    public static boolean addOverflows(@Unsigned byte a, @Unsigned byte b) {
         return (a & 0xFF) + (b & 0xFF) > 0xFF;
     }
 
     /** Returns {@code true} if unsigned {@code short} addition {@code a + b} overflows. */
-    public static boolean willAddOverflow(@Unsigned short a, @Unsigned short b) {
+    public static boolean addOverflows(@Unsigned short a, @Unsigned short b) {
         return (a & 0xFFFF) + (b & 0xFFFF) > 0xFFFF;
     }
 
     /** Returns {@code true} if unsigned {@code int} addition {@code a + b} overflows. */
-    public static boolean willAddOverflow(@Unsigned int a, @Unsigned int b) {
+    public static boolean addOverflows(@Unsigned int a, @Unsigned int b) {
         return lt(a + b, a);
     }
 
     /** Returns {@code true} if unsigned {@code long} addition {@code a + b} overflows. */
-    public static boolean willAddOverflow(@Unsigned long a, @Unsigned long b) {
+    public static boolean addOverflows(@Unsigned long a, @Unsigned long b) {
         return lt(a + b, a);
     }
 
     /** Returns {@code true} if unsigned {@code byte} subtraction {@code a - b} underflows. */
-    public static boolean willSubUnderflow(@Unsigned byte a, @Unsigned byte b) {
+    public static boolean subUnderflows(@Unsigned byte a, @Unsigned byte b) {
         return lt(a, b);
     }
 
     /** Returns {@code true} if unsigned {@code short} subtraction {@code a - b} underflows. */
-    public static boolean willSubUnderflow(@Unsigned short a, @Unsigned short b) {
+    public static boolean subUnderflows(@Unsigned short a, @Unsigned short b) {
         return lt(a, b);
     }
 
     /** Returns {@code true} if unsigned {@code int} subtraction {@code a - b} underflows. */
-    public static boolean willSubUnderflow(@Unsigned int a, @Unsigned int b) {
+    public static boolean subUnderflows(@Unsigned int a, @Unsigned int b) {
         return lt(a, b);
     }
 
     /** Returns {@code true} if unsigned {@code long} subtraction {@code a - b} underflows. */
-    public static boolean willSubUnderflow(@Unsigned long a, @Unsigned long b) {
+    public static boolean subUnderflows(@Unsigned long a, @Unsigned long b) {
         return lt(a, b);
     }
 
     /** Returns {@code true} if unsigned {@code byte} multiplication {@code a * b} overflows. */
-    public static boolean willMulOverflow(@Unsigned byte a, @Unsigned byte b) {
+    public static boolean mulOverflows(@Unsigned byte a, @Unsigned byte b) {
         return (a & 0xFF) * (b & 0xFF) > 0xFF;
     }
 
     /** Returns {@code true} if unsigned {@code short} multiplication {@code a * b} overflows. */
-    public static boolean willMulOverflow(@Unsigned short a, @Unsigned short b) {
-        return (wideningMul(a, b) >>> 16) != 0;
+    public static boolean mulOverflows(@Unsigned short a, @Unsigned short b) {
+        return (mulFull(a, b) >>> 16) != 0;
     }
 
     /** Returns {@code true} if unsigned {@code int} multiplication {@code a * b} overflows. */
-    public static boolean willMulOverflow(@Unsigned int a, @Unsigned int b) {
+    public static boolean mulOverflows(@Unsigned int a, @Unsigned int b) {
         return mulHigh(a, b) != 0;
     }
 
     /** Returns {@code true} if unsigned {@code long} multiplication {@code a * b} overflows. */
-    public static boolean willMulOverflow(@Unsigned long a, @Unsigned long b) {
+    public static boolean mulOverflows(@Unsigned long a, @Unsigned long b) {
         return mulHigh(a, b) != 0L;
     }
 
     /** Returns the full 16-bit unsigned product of two unsigned bytes (raw bits). */
-    public static @Unsigned short wideningMul(@Unsigned byte a, @Unsigned byte b) {
+    public static @Unsigned short mulFull(@Unsigned byte a, @Unsigned byte b) {
         return (short) ((a & 0xFF) * (b & 0xFF));
     }
 
     /** Returns the full 32-bit unsigned product of two unsigned shorts (raw bits). */
-    public static @Unsigned int wideningMul(@Unsigned short a, @Unsigned short b) {
+    public static @Unsigned int mulFull(@Unsigned short a, @Unsigned short b) {
         return (a & 0xFFFF) * (b & 0xFFFF);
     }
 
     /** Returns the full 64-bit unsigned product of two unsigned ints (raw bits). */
-    public static @Unsigned long wideningMul(@Unsigned int a, @Unsigned int b) {
+    public static @Unsigned long mulFull(@Unsigned int a, @Unsigned int b) {
         return (a & 0xFFFF_FFFFL) * (b & 0xFFFF_FFFFL);
     }
 
     /** Returns the full 128-bit unsigned product of two unsigned longs. */
-    public static U128 wideningMul(@Unsigned long a, @Unsigned long b) {
+    public static U128 mulFull(@Unsigned long a, @Unsigned long b) {
         return U128.fromBits(mulHigh(a, b), a * b);
     }
 
     /** Returns the high 32 bits of the unsigned 64-bit product {@code a * b}. */
     public static @Unsigned int mulHigh(@Unsigned int a, @Unsigned int b) {
-        return (int) (wideningMul(a, b) >>> 32);
+        return (int) (mulFull(a, b) >>> 32);
     }
 
     /** Returns the high 64 bits of the unsigned 128-bit product {@code a * b}. */
     public static @Unsigned long mulHigh(@Unsigned long a, @Unsigned long b) {
-        return UnsignedLongMath.multiplyHigh(a, b);
+        return U64Math.mulHigh(a, b);
     }
 
     /** Compares two {@code byte} values as unsigned. */
@@ -627,22 +633,22 @@ public final class UMath {
     }
 
     /** Returns the integer square root of unsigned {@code x}, rounded down. */
-    public static @Unsigned byte isqrt(@Unsigned byte x) {
+    public static @Unsigned byte sqrt(@Unsigned byte x) {
         return (byte) Math.sqrt(toUnsignedDouble(x));
     }
 
     /** Returns the integer square root of unsigned {@code x}, rounded down. */
-    public static @Unsigned short isqrt(@Unsigned short x) {
+    public static @Unsigned short sqrt(@Unsigned short x) {
         return (short) Math.sqrt(toUnsignedDouble(x));
     }
 
     /** Returns the integer square root of unsigned {@code x}, rounded down. */
-    public static @Unsigned int isqrt(@Unsigned int x) {
+    public static @Unsigned int sqrt(@Unsigned int x) {
         return (int) Math.sqrt(toUnsignedDouble(x));
     }
 
     /** Returns the integer square root of unsigned {@code x}, rounded down. */
-    public static @Unsigned long isqrt(@Unsigned long x) {
+    public static @Unsigned long sqrt(@Unsigned long x) {
         long root = (long) Math.sqrt(toUnsignedDouble(x));
         // Rounding can lift a value just below a square to the next root.
         // Only the estimate 2^32 has a square that does not fit in an unsigned long.
@@ -650,17 +656,17 @@ public final class UMath {
     }
 
     /** Returns {@code floor(log2(x))}, throwing {@link ArithmeticException} for zero. */
-    public static int ilog2(@Unsigned byte x) {
-        return ilog2(toUnsignedInt(x));
+    public static int log2(@Unsigned byte x) {
+        return log2(toUnsignedInt(x));
     }
 
     /** Returns {@code floor(log2(x))}, throwing {@link ArithmeticException} for zero. */
-    public static int ilog2(@Unsigned short x) {
-        return ilog2(toUnsignedInt(x));
+    public static int log2(@Unsigned short x) {
+        return log2(toUnsignedInt(x));
     }
 
     /** Returns {@code floor(log2(x))}, throwing {@link ArithmeticException} for zero. */
-    public static int ilog2(@Unsigned int x) {
+    public static int log2(@Unsigned int x) {
         if (x == 0) {
             throw new ArithmeticException("Logarithm of zero");
         }
@@ -668,7 +674,7 @@ public final class UMath {
     }
 
     /** Returns {@code floor(log2(x))}, throwing {@link ArithmeticException} for zero. */
-    public static int ilog2(@Unsigned long x) {
+    public static int log2(@Unsigned long x) {
         if (x == 0L) {
             throw new ArithmeticException("Logarithm of zero");
         }
@@ -676,22 +682,22 @@ public final class UMath {
     }
 
     /** Returns {@code floor(log10(x))}, throwing {@link ArithmeticException} for zero. */
-    public static int ilog10(@Unsigned byte x) {
-        return ilog10(toUnsignedLong(x));
+    public static int log10(@Unsigned byte x) {
+        return log10(toUnsignedLong(x));
     }
 
     /** Returns {@code floor(log10(x))}, throwing {@link ArithmeticException} for zero. */
-    public static int ilog10(@Unsigned short x) {
-        return ilog10(toUnsignedLong(x));
+    public static int log10(@Unsigned short x) {
+        return log10(toUnsignedLong(x));
     }
 
     /** Returns {@code floor(log10(x))}, throwing {@link ArithmeticException} for zero. */
-    public static int ilog10(@Unsigned int x) {
-        return ilog10(toUnsignedLong(x));
+    public static int log10(@Unsigned int x) {
+        return log10(toUnsignedLong(x));
     }
 
     /** Returns {@code floor(log10(x))}, throwing {@link ArithmeticException} for zero. */
-    public static int ilog10(@Unsigned long x) {
+    public static int log10(@Unsigned long x) {
         if (x == 0L) {
             throw new ArithmeticException("Logarithm of zero");
         }
@@ -715,7 +721,7 @@ public final class UMath {
 
     /** Returns unsigned quotient {@code floor(a / b)}. */
     public static @Unsigned long div(@Unsigned long a, @Unsigned long b) {
-        return UnsignedLongMath.divide(a, b);
+        return U64Math.div(a, b);
     }
 
     /** Returns unsigned remainder {@code a mod b}. */
@@ -735,31 +741,31 @@ public final class UMath {
 
     /** Returns unsigned remainder {@code a mod b}. */
     public static @Unsigned long rem(@Unsigned long a, @Unsigned long b) {
-        return UnsignedLongMath.remainder(a, b);
+        return U64Math.rem(a, b);
     }
 
     /** Returns {@code ceil(a / b)} for unsigned bytes without overflow. */
-    public static @Unsigned byte divCeil(@Unsigned byte a, @Unsigned byte b) {
+    public static @Unsigned byte ceilDiv(@Unsigned byte a, @Unsigned byte b) {
         int dividend = toUnsignedInt(a);
         int divisor = toUnsignedInt(b);
         return (byte) ((dividend + divisor - 1) / divisor);
     }
 
     /** Returns {@code ceil(a / b)} for unsigned shorts without overflow. */
-    public static @Unsigned short divCeil(@Unsigned short a, @Unsigned short b) {
+    public static @Unsigned short ceilDiv(@Unsigned short a, @Unsigned short b) {
         int dividend = toUnsignedInt(a);
         int divisor = toUnsignedInt(b);
         return (short) ((dividend + divisor - 1) / divisor);
     }
 
     /** Returns {@code ceil(a / b)} for unsigned ints without overflow. */
-    public static @Unsigned int divCeil(@Unsigned int a, @Unsigned int b) {
+    public static @Unsigned int ceilDiv(@Unsigned int a, @Unsigned int b) {
         int quotient = div(a, b);
         return quotient * b == a ? quotient : quotient + 1;
     }
 
     /** Returns {@code ceil(a / b)} for unsigned longs without overflow. */
-    public static @Unsigned long divCeil(@Unsigned long a, @Unsigned long b) {
+    public static @Unsigned long ceilDiv(@Unsigned long a, @Unsigned long b) {
         long quotient = div(a, b);
         return quotient * b == a ? quotient : quotient + 1L;
     }
@@ -791,7 +797,7 @@ public final class UMath {
      */
     public static @Unsigned byte nextMultipleOf(@Unsigned byte value, @Unsigned byte multiple) {
         byte remainder = rem(value, multiple);
-        return remainder == 0 ? value : strictAdd(value, wrappingSub(multiple, remainder));
+        return remainder == 0 ? value : addExact(value, sub(multiple, remainder));
     }
 
     /**
@@ -801,7 +807,7 @@ public final class UMath {
      */
     public static @Unsigned short nextMultipleOf(@Unsigned short value, @Unsigned short multiple) {
         short remainder = rem(value, multiple);
-        return remainder == 0 ? value : strictAdd(value, wrappingSub(multiple, remainder));
+        return remainder == 0 ? value : addExact(value, sub(multiple, remainder));
     }
 
     /**
@@ -811,7 +817,7 @@ public final class UMath {
      */
     public static @Unsigned int nextMultipleOf(@Unsigned int value, @Unsigned int multiple) {
         int remainder = rem(value, multiple);
-        return remainder == 0 ? value : strictAdd(value, wrappingSub(multiple, remainder));
+        return remainder == 0 ? value : addExact(value, sub(multiple, remainder));
     }
 
     /**
@@ -821,26 +827,26 @@ public final class UMath {
      */
     public static @Unsigned long nextMultipleOf(@Unsigned long value, @Unsigned long multiple) {
         long remainder = rem(value, multiple);
-        return remainder == 0L ? value : strictAdd(value, wrappingSub(multiple, remainder));
+        return remainder == 0L ? value : addExact(value, sub(multiple, remainder));
     }
 
     /** Returns {@code true} if unsigned {@code x} is a power of two. */
-    public static boolean isPowerOfTwo(@Unsigned byte x) {
-        return isPowerOfTwo(toUnsignedInt(x));
+    public static boolean isPow2(@Unsigned byte x) {
+        return isPow2(toUnsignedInt(x));
     }
 
     /** Returns {@code true} if unsigned {@code x} is a power of two. */
-    public static boolean isPowerOfTwo(@Unsigned short x) {
-        return isPowerOfTwo(toUnsignedInt(x));
+    public static boolean isPow2(@Unsigned short x) {
+        return isPow2(toUnsignedInt(x));
     }
 
     /** Returns {@code true} if unsigned {@code x} is a power of two. */
-    public static boolean isPowerOfTwo(@Unsigned int x) {
+    public static boolean isPow2(@Unsigned int x) {
         return x != 0 && (x & (x - 1)) == 0;
     }
 
     /** Returns {@code true} if unsigned {@code x} is a power of two. */
-    public static boolean isPowerOfTwo(@Unsigned long x) {
+    public static boolean isPow2(@Unsigned long x) {
         return x != 0L && (x & (x - 1L)) == 0L;
     }
 
@@ -849,10 +855,10 @@ public final class UMath {
      *
      * @throws ArithmeticException if {@code x > 128}
      */
-    public static @Unsigned byte nextPowerOfTwo(@Unsigned byte x) {
-        int power = nextPowerOfTwo(toUnsignedInt(x));
+    public static @Unsigned byte nextPow2(@Unsigned byte x) {
+        int power = nextPow2(toUnsignedInt(x));
         if (power > 0xFF) {
-            throw new ArithmeticException("u8 nextPowerOfTwo overflow");
+            throw new ArithmeticException("u8 nextPow2 overflow");
         }
         return (byte) power;
     }
@@ -862,10 +868,10 @@ public final class UMath {
      *
      * @throws ArithmeticException if {@code x > 32768}
      */
-    public static @Unsigned short nextPowerOfTwo(@Unsigned short x) {
-        int power = nextPowerOfTwo(toUnsignedInt(x));
+    public static @Unsigned short nextPow2(@Unsigned short x) {
+        int power = nextPow2(toUnsignedInt(x));
         if (power > 0xFFFF) {
-            throw new ArithmeticException("u16 nextPowerOfTwo overflow");
+            throw new ArithmeticException("u16 nextPow2 overflow");
         }
         return (short) power;
     }
@@ -875,13 +881,13 @@ public final class UMath {
      *
      * @throws ArithmeticException if {@code x > 2^31}
      */
-    public static @Unsigned int nextPowerOfTwo(@Unsigned int x) {
+    public static @Unsigned int nextPow2(@Unsigned int x) {
         if (x == 0 || x == 1) {
             return 1;
         }
         int lz = Integer.numberOfLeadingZeros(x - 1);
         if (lz == 0) {
-            throw new ArithmeticException("u32 nextPowerOfTwo overflow");
+            throw new ArithmeticException("u32 nextPow2 overflow");
         }
         return 1 << (32 - lz);
     }
@@ -891,13 +897,13 @@ public final class UMath {
      *
      * @throws ArithmeticException if {@code x > 2^63}
      */
-    public static @Unsigned long nextPowerOfTwo(@Unsigned long x) {
+    public static @Unsigned long nextPow2(@Unsigned long x) {
         if (x == 0L || x == 1L) {
             return 1L;
         }
         int lz = Long.numberOfLeadingZeros(x - 1L);
         if (lz == 0) {
-            throw new ArithmeticException("u64 nextPowerOfTwo overflow");
+            throw new ArithmeticException("u64 nextPow2 overflow");
         }
         return 1L << (64 - lz);
     }
@@ -924,12 +930,12 @@ public final class UMath {
 
     /** Returns the number of trailing zero bits in the 8-bit value {@code x} ({@code 8} for 0). */
     public static int trailingZeros(@Unsigned byte x) {
-        return x == 0 ? 8 : Integer.numberOfTrailingZeros(x & 0xFF);
+        return Integer.numberOfTrailingZeros((x & 0xFF) | 0x100);
     }
 
     /** Returns the number of trailing zero bits in the 16-bit value {@code x} ({@code 16} for 0). */
     public static int trailingZeros(@Unsigned short x) {
-        return x == 0 ? 16 : Integer.numberOfTrailingZeros(x & 0xFFFF);
+        return Integer.numberOfTrailingZeros((x & 0xFFFF) | 0x1_0000);
     }
 
     /** Returns the number of trailing zero bits in {@code x} ({@code 32} for 0). */
@@ -943,22 +949,22 @@ public final class UMath {
     }
 
     /** Returns the population count (number of set bits) of the 8-bit value {@code x}. */
-    public static int countOnes(@Unsigned byte x) {
+    public static int bitCount(@Unsigned byte x) {
         return Integer.bitCount(x & 0xFF);
     }
 
     /** Returns the population count (number of set bits) of the 16-bit value {@code x}. */
-    public static int countOnes(@Unsigned short x) {
+    public static int bitCount(@Unsigned short x) {
         return Integer.bitCount(x & 0xFFFF);
     }
 
     /** Returns the population count (number of set bits) of {@code x}. */
-    public static int countOnes(@Unsigned int x) {
+    public static int bitCount(@Unsigned int x) {
         return Integer.bitCount(x);
     }
 
     /** Returns the population count (number of set bits) of {@code x}. */
-    public static int countOnes(@Unsigned long x) {
+    public static int bitCount(@Unsigned long x) {
         return Long.bitCount(x);
     }
 
@@ -1119,62 +1125,62 @@ public final class UMath {
 
     /** Reads a big-endian {@code u16} (raw bits) from {@code buf} at {@code off}. */
     public static @Unsigned short readU16BE(byte[] buf, int off) {
-        return UnsignedIntrinsics.readU16BE(buf, off);
+        return UIntrinsics.readU16BE(buf, off);
     }
 
     /** Reads a little-endian {@code u16} (raw bits) from {@code buf} at {@code off}. */
     public static @Unsigned short readU16LE(byte[] buf, int off) {
-        return UnsignedIntrinsics.readU16LE(buf, off);
+        return UIntrinsics.readU16LE(buf, off);
     }
 
     /** Reads a big-endian {@code u32} (raw bits) from {@code buf} at {@code off}. */
     public static @Unsigned int readU32BE(byte[] buf, int off) {
-        return UnsignedIntrinsics.readU32BE(buf, off);
+        return UIntrinsics.readU32BE(buf, off);
     }
 
     /** Reads a little-endian {@code u32} (raw bits) from {@code buf} at {@code off}. */
     public static @Unsigned int readU32LE(byte[] buf, int off) {
-        return UnsignedIntrinsics.readU32LE(buf, off);
+        return UIntrinsics.readU32LE(buf, off);
     }
 
     /** Reads a big-endian {@code u64} (raw bits) from {@code buf} at {@code off}. */
     public static @Unsigned long readU64BE(byte[] buf, int off) {
-        return UnsignedIntrinsics.readU64BE(buf, off);
+        return UIntrinsics.readU64BE(buf, off);
     }
 
     /** Reads a little-endian {@code u64} (raw bits) from {@code buf} at {@code off}. */
     public static @Unsigned long readU64LE(byte[] buf, int off) {
-        return UnsignedIntrinsics.readU64LE(buf, off);
+        return UIntrinsics.readU64LE(buf, off);
     }
 
     /** Writes a big-endian {@code u16} (raw bits) to {@code buf} at {@code off}. */
     public static void writeU16BE(byte[] buf, int off, @Unsigned short bits) {
-        UnsignedIntrinsics.writeU16BE(buf, off, bits);
+        UIntrinsics.writeU16BE(buf, off, bits);
     }
 
     /** Writes a little-endian {@code u16} (raw bits) to {@code buf} at {@code off}. */
     public static void writeU16LE(byte[] buf, int off, @Unsigned short bits) {
-        UnsignedIntrinsics.writeU16LE(buf, off, bits);
+        UIntrinsics.writeU16LE(buf, off, bits);
     }
 
     /** Writes a big-endian {@code u32} (raw bits) to {@code buf} at {@code off}. */
     public static void writeU32BE(byte[] buf, int off, @Unsigned int bits) {
-        UnsignedIntrinsics.writeU32BE(buf, off, bits);
+        UIntrinsics.writeU32BE(buf, off, bits);
     }
 
     /** Writes a little-endian {@code u32} (raw bits) to {@code buf} at {@code off}. */
     public static void writeU32LE(byte[] buf, int off, @Unsigned int bits) {
-        UnsignedIntrinsics.writeU32LE(buf, off, bits);
+        UIntrinsics.writeU32LE(buf, off, bits);
     }
 
     /** Writes a big-endian {@code u64} (raw bits) to {@code buf} at {@code off}. */
     public static void writeU64BE(byte[] buf, int off, @Unsigned long bits) {
-        UnsignedIntrinsics.writeU64BE(buf, off, bits);
+        UIntrinsics.writeU64BE(buf, off, bits);
     }
 
     /** Writes a little-endian {@code u64} (raw bits) to {@code buf} at {@code off}. */
     public static void writeU64LE(byte[] buf, int off, @Unsigned long bits) {
-        UnsignedIntrinsics.writeU64LE(buf, off, bits);
+        UIntrinsics.writeU64LE(buf, off, bits);
     }
 
     /** Reads a big-endian {@code u16} at absolute offset {@code off}. */
@@ -1293,7 +1299,7 @@ public final class UMath {
 
     /** Parses an unsigned 32-bit integer from {@code s[begin..end)} in {@code radix}. */
     public static @Unsigned int parseU32(CharSequence s, int begin, int end, int radix) {
-        return UnsignedIntrinsics.parseUnsignedInt(s, begin, end, radix);
+        return UText.parseUnsignedInt(s, begin, end, radix);
     }
 
     /** Parses a decimal unsigned 64-bit integer. */
@@ -1308,7 +1314,7 @@ public final class UMath {
 
     /** Parses an unsigned 64-bit integer from {@code s[begin..end)} in {@code radix}. */
     public static @Unsigned long parseU64(CharSequence s, int begin, int end, int radix) {
-        return UnsignedIntrinsics.parseUnsignedLong(s, begin, end, radix);
+        return UText.parseUnsignedLong(s, begin, end, radix);
     }
 
     /** Formats an unsigned {@code byte} as base-10 text. */
@@ -1353,22 +1359,22 @@ public final class UMath {
 
     /** Formats an unsigned {@code byte} as 2 lowercase hexadecimal digits. */
     public static String toFixedHex(@Unsigned byte bits) {
-        return UnsignedText.fixedHexString(bits, 2);
+        return UText.fixedHexString(bits, 2);
     }
 
     /** Formats an unsigned {@code short} as 4 lowercase hexadecimal digits. */
     public static String toFixedHex(@Unsigned short bits) {
-        return UnsignedText.fixedHexString(bits, 4);
+        return UText.fixedHexString(bits, 4);
     }
 
     /** Formats an unsigned {@code int} as 8 lowercase hexadecimal digits. */
     public static String toFixedHex(@Unsigned int bits) {
-        return UnsignedText.fixedHexString(bits, 8);
+        return UText.fixedHexString(bits, 8);
     }
 
     /** Formats an unsigned {@code long} as 16 lowercase hexadecimal digits. */
     public static String toFixedHex(@Unsigned long bits) {
-        return UnsignedText.fixedHexString(bits, 16);
+        return UText.fixedHexString(bits, 16);
     }
 
     /** Returns the number of ASCII decimal digits required to format unsigned {@code byte}. */
@@ -1382,17 +1388,17 @@ public final class UMath {
 
     /** Returns the number of ASCII decimal digits required to format unsigned {@code short}. */
     public static int decimalLength(@Unsigned short bits) {
-        return decimalLength(toUnsignedLong(bits));
+        return UText.decimalLength(toUnsignedInt(bits));
     }
 
     /** Returns the number of ASCII decimal digits required to format unsigned {@code int}. */
     public static int decimalLength(@Unsigned int bits) {
-        return decimalLength(toUnsignedLong(bits));
+        return UText.decimalLength(bits);
     }
 
     /** Returns the number of ASCII decimal digits required to format unsigned {@code long}. */
     public static int decimalLength(@Unsigned long bits) {
-        return UnsignedText.decimalLength(bits);
+        return UText.decimalLength(bits);
     }
 
     static void checkBounds(int length, int offset, int size) {
@@ -1402,42 +1408,42 @@ public final class UMath {
     }
 
     /** Writes an unsigned {@code byte} as ASCII decimal digits and returns bytes written. */
-    public static int writeAscii(byte[] dst, int off, @Unsigned byte bits) {
-        return UnsignedText.writeDecimal(dst, off, toUnsignedInt(bits), decimalLength(bits));
+    public static int writeDecAscii(byte[] dst, int off, @Unsigned byte bits) {
+        return UText.writeDecimal(dst, off, toUnsignedInt(bits), decimalLength(bits));
     }
 
     /** Writes an unsigned {@code short} as ASCII decimal digits and returns bytes written. */
-    public static int writeAscii(byte[] dst, int off, @Unsigned short bits) {
-        return writeAscii(dst, off, toUnsignedLong(bits));
+    public static int writeDecAscii(byte[] dst, int off, @Unsigned short bits) {
+        return writeDecAscii(dst, off, toUnsignedLong(bits));
     }
 
     /** Writes an unsigned {@code int} as ASCII decimal digits and returns bytes written. */
-    public static int writeAscii(byte[] dst, int off, @Unsigned int bits) {
-        return writeAscii(dst, off, toUnsignedLong(bits));
+    public static int writeDecAscii(byte[] dst, int off, @Unsigned int bits) {
+        return writeDecAscii(dst, off, toUnsignedLong(bits));
     }
 
     /** Writes an unsigned {@code long} as ASCII decimal digits and returns bytes written. */
-    public static int writeAscii(byte[] dst, int off, @Unsigned long bits) {
-        return UnsignedText.writeDecimal(dst, off, bits, decimalLength(bits));
+    public static int writeDecAscii(byte[] dst, int off, @Unsigned long bits) {
+        return UText.writeDecimal(dst, off, bits, decimalLength(bits));
     }
 
     /** Writes an unsigned {@code byte} as 2 lowercase ASCII hex digits. */
-    public static int writeFixedHexAscii(byte[] dst, int off, @Unsigned byte bits) {
-        return UnsignedText.writeFixedHex(dst, off, bits, 2);
+    public static int writeHexAscii(byte[] dst, int off, @Unsigned byte bits) {
+        return UText.writeFixedHex(dst, off, bits, 2);
     }
 
     /** Writes an unsigned {@code short} as 4 lowercase ASCII hex digits. */
-    public static int writeFixedHexAscii(byte[] dst, int off, @Unsigned short bits) {
-        return UnsignedText.writeFixedHex(dst, off, bits, 4);
+    public static int writeHexAscii(byte[] dst, int off, @Unsigned short bits) {
+        return UText.writeFixedHex(dst, off, bits, 4);
     }
 
     /** Writes an unsigned {@code int} as 8 lowercase ASCII hex digits. */
-    public static int writeFixedHexAscii(byte[] dst, int off, @Unsigned int bits) {
-        return UnsignedText.writeFixedHex(dst, off, bits, 8);
+    public static int writeHexAscii(byte[] dst, int off, @Unsigned int bits) {
+        return UText.writeFixedHex(dst, off, bits, 8);
     }
 
     /** Writes an unsigned {@code long} as 16 lowercase ASCII hex digits. */
-    public static int writeFixedHexAscii(byte[] dst, int off, @Unsigned long bits) {
-        return UnsignedText.writeFixedHex(dst, off, bits, 16);
+    public static int writeHexAscii(byte[] dst, int off, @Unsigned long bits) {
+        return UText.writeFixedHex(dst, off, bits, 16);
     }
 }

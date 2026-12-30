@@ -5,11 +5,17 @@
  *
  * <p>Values from {@link dev.gateguardian.umath.U8} to {@link dev.gateguardian.umath.U128}
  * support lossless conversions such as {@link dev.gateguardian.umath.U32#toU64()}.
- * Methods starting with {@code try} return an empty optional on failure.
- * Use {@link dev.gateguardian.umath.Unsigned} for short factories.
+ * Use {@link dev.gateguardian.umath.UInts} for short factories.
  *
- * <p>Use {@link dev.gateguardian.umath.UMath} and {@link dev.gateguardian.umath.UnsignedArrays}
- * for raw bits. For example, {@link dev.gateguardian.umath.UMath#readU32BE(byte[], int)}
+ * <p>{@code add}, {@code sub} and {@code mul} wrap at the operand width.
+ * For example, {@code U32.MAX.add(U32.ONE)} returns {@code U32.ZERO}.
+ * Use {@code addExact} to throw on overflow or {@code addSaturated} to clamp the result.
+ * Methods starting with {@code try} return an empty optional on failure.
+ *
+ * <p>Use {@link dev.gateguardian.umath.UMath} and {@link dev.gateguardian.umath.UArrays}
+ * for raw bits. Mark primitive values with {@link dev.gateguardian.umath.Unsigned @Unsigned}
+ * to enable checks by {@code umath-lint}.
+ * For example, {@link dev.gateguardian.umath.UMath#readU32BE(byte[], int)}
  * reads the same bits as {@link dev.gateguardian.umath.U32#readBE(byte[], int)}.
  */
 @NullMarked

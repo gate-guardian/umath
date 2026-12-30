@@ -1,45 +1,46 @@
 # Contributing to umath
 
-Thank you for your interest in contributing to **umath**. This guide covers the repository layout, local development setup, verification steps, and pull request conventions.
+Thanks for contributing to **umath**. This guide covers repository layout, local setup, verification, and pull request conventions.
 
-For deeper implementation invariants, arithmetic details, and module-specific test guidance, see [AGENTS.md](AGENTS.md).
+For implementation details, see [docs/architecture.md](docs/architecture.md); for agent invariants, see [AGENTS.md](AGENTS.md).
 
 ## Repository Layout
 
-- `umath/` — Core Java 8+ multi-release library (`java9` and `java18` versioned implementations, JMH benchmarks in `src/jmh/java`, zero runtime dependencies)
+- `umath/` — Core Java 8+ multi-release library (`java9` and `java18` specializations, JMH benchmarks in `src/jmh/java`, zero runtime dependencies)
 - `umath-ffm/` — Java 22+ `MemorySegment` I/O bindings
-- `umath-lint/` — javac 17+ compiler plugin checking signed operations on `@Unsigned` primitives
+- `umath-lint/` — javac 17+ plugin checking signed operations on `@Unsigned` primitives
 - `build-logic/` — Shared Gradle convention plugins (`umath.java-conventions`, `umath.library-conventions`)
 - `gradle/libs.versions.toml` — Centralized dependency and plugin version catalog
+- `docs/` — Architecture internals and performance notes
 
 ## Development Environment
 
 A full build requires **JDK 22+**.
 
-If you use Nix (with flakes enabled), run:
+With Nix (flakes enabled), run:
 
 ```sh
 nix develop
 ```
 
-The Nix shell provides JDK 25 (`JAVA_HOME`) alongside `JDK8_HOME`, `JDK17_HOME`, `JDK21_HOME`, and `JDK25_HOME` for multi-release and compiler-plugin verification. With `direnv`, `.envrc` loads this environment automatically.
+The shell provides JDK 25 (`JAVA_HOME`) alongside `JDK8_HOME`, `JDK17_HOME`, `JDK21_HOME`, and `JDK25_HOME` for multi-release and compiler-plugin checks. With `direnv`, `.envrc` loads it automatically.
 
-Without Nix, ensure JDK 22+ is active on `JAVA_HOME` (or use JDK 21 to build only `:umath` and `:umath-lint`).
+Without Nix, point `JAVA_HOME` at JDK 22+ (or use JDK 21 to build only `:umath` and `:umath-lint`).
 
-## Building and Verifying Changes
+## Building and Verification
 
-Run the full verification suite before opening a pull request:
+Run these checks before opening a pull request:
 
 ```sh
 ./gradlew spotlessApply   # Format Java sources with Open Java Format
-./gradlew build           # Compile, lint (Error Prone + NullAway), test, check formatting, and package
+./gradlew build           # Compile, lint (Error Prone + NullAway), test, and package
 ```
 
-All Java code is compiled with `-Xlint:all,-options -Werror`, Error Prone, and NullAway in JSpecify mode, and Javadoc is checked with `-Xdoclint:all,-missing -Werror`.
+All Java sources compile with `-Xlint:all,-options -Werror`, Error Prone, and NullAway in JSpecify mode. Javadoc is checked with `-Xdoclint:all,-missing -Werror`.
 
-### Multi-JDK Verification
+### Multi-JDK Checks
 
-When changing multi-release implementations (`umath`) or compiler plugin annotation resolution (`umath-lint`), verify tests against earlier JDKs using `-PtestJavaHome`:
+When changing multi-release classes (`umath`) or annotation resolution (`umath-lint`), run tests against earlier JDKs:
 
 ```sh
 ./gradlew check -PtestJavaHome="$JDK8_HOME"
@@ -49,30 +50,32 @@ When changing multi-release implementations (`umath`) or compiler plugin annotat
 
 ### Benchmarks
 
-Benchmarks live in `umath/src/jmh/java` and are compiled as part of `check`:
+Benchmarks live in `umath/src/jmh/java` and compile during `check`:
 
 ```sh
 ./gradlew :umath:jmh
 ./gradlew :umath:jmh -PjmhInclude='U128Benchmark\..*'
 ```
 
-## Commit Messages and Releases
+Before proposing micro-optimizations, read **Rejected Optimizations (Do Not Re-introduce)** in [docs/performance.md](docs/performance.md). Back every performance PR with before/after JMH results (`-prof gc`).
 
-This repository uses [Conventional Commits](https://www.conventionalcommits.org/) and automates changelogs and releases via **release-please**:
+## Commits and Releases
 
-- `feat:` — New public API or capability
-- `fix:` — Bug fix
-- `perf:` — Performance improvement
-- `refactor:` — Code restructuring without behavior change
-- `test:` — Test additions or adjustments
-- `docs:` — Documentation updates
-- `build:` / `ci:` / `chore:` — Build system, CI, or maintenance changes
+This repository uses [Conventional Commits](https://www.conventionalcommits.org/) and **release-please** for changelogs and releases:
 
-Do not manually edit version numbers in `gradle.properties` or `.release-please-manifest.json`; release-please manages them via Release PRs.
+- `feat:` — new public API or capability
+- `fix:` — bug fix
+- `perf:` — performance improvement
+- `refactor:` — restructuring without behavior change
+- `test:` — test additions or updates
+- `docs:` — documentation updates
+- `build:` / `ci:` / `chore:` — build system, CI, or maintenance
+
+Do not edit version numbers in `gradle.properties`, `README.md` release-please blocks, or `.release-please-manifest.json` manually; release-please manages them via Release PRs.
 
 ## Pull Requests
 
-1. Keep changes focused and well-tested (add boundary cases to `BigIntegerOracleTest`, `ValueTypesTest`, `UnsignedMemoryTest`, or `UMathLintTest` as appropriate).
+1. Keep changes focused and add boundary tests in `BigIntegerOracleTest`, `ValueTypesTest`, `UMathTest`, `UArraysTest`, `UMemoryTest`, or `UMathLintTest` as appropriate.
 2. Run `./gradlew spotlessApply` and `./gradlew build` locally.
-3. Update `README.md` or `AGENTS.md` if public behavior, build tasks, or invariants change.
-4. Fill out the pull request template clearly and use a Conventional Commit title.
+3. Update `README.md`, `AGENTS.md`, `docs/architecture.md`, or `docs/performance.md` when behavior, invariants, or performance trade-offs change.
+4. Fill out the PR template and use a Conventional Commit title.

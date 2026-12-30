@@ -50,7 +50,8 @@ tasks.named<JavaCompile>(releases.getValue(9).compileJavaTaskName) {
 }
 
 val coreJar = tasks.named<Jar>("jar") {
-    manifest.attributes("Multi-Release" to "true")
+    // IntelliJ imports main separately from java9, where module-info.java lives.
+    manifest.attributes("Multi-Release" to "true", "Automatic-Module-Name" to moduleName)
     releases.forEach { (version, sources) ->
         into("META-INF/versions/$version") { from(sources.output) }
     }

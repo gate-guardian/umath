@@ -2,9 +2,8 @@
 
 package dev.gateguardian.umath;
 
-import static dev.gateguardian.umath.UnsignedText.TEN_POW_19;
+import static dev.gateguardian.umath.UText.TEN_POW_19;
 
-import dev.gateguardian.umath.annotation.Unsigned;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
@@ -27,10 +26,36 @@ public final class U128 implements Comparable<U128> {
     public static final U128 MAX = new U128(-1L, -1L);
 
     private static final int MAX_DECIMAL_DIGITS = 39;
+    private static final long V_TEN_POW_19 = 0xD83C_94FB_6D2A_C34AL;
+    private static final long TWO_E19_MINUS_2_64 = 1_553_255_926_290_448_384L;
+    private static final long THREE_E19_MINUS_2_64 = 0xA055_690D_9DB8_0000L;
+
+    private static final long[] POW10_HI = new long[MAX_DECIMAL_DIGITS];
+    private static final long[] POW10_LO = new long[MAX_DECIMAL_DIGITS];
+    private static final short[] RECIPROCAL_TABLE = new short[256];
+
+    static {
+        long pHi = 0L;
+        long pLo = 1L;
+        for (int i = 0; i < MAX_DECIMAL_DIGITS; i++) {
+            POW10_HI[i] = pHi;
+            POW10_LO[i] = pLo;
+            long nextLo = pLo * 10L;
+            long nextHi = pHi * 10L + UMath.mulHigh(pLo, 10L);
+            pHi = nextHi;
+            pLo = nextLo;
+        }
+        for (int i = 0; i < RECIPROCAL_TABLE.length; i++) {
+            RECIPROCAL_TABLE[i] = (short) (((1 << 19) - 3 * (1 << 8)) / (256 + i));
+        }
+    }
 
     private static final class Radix {
         static final long[] BASE = new long[Character.MAX_RADIX + 1];
         static final int[] DIGITS = new int[Character.MAX_RADIX + 1];
+        static final int[] SHIFT = new int[Character.MAX_RADIX + 1];
+        static final long[] NORMALIZED = new long[Character.MAX_RADIX + 1];
+        static final long[] RECIPROCAL = new long[Character.MAX_RADIX + 1];
 
         static {
             for (int radix = Character.MIN_RADIX; radix <= Character.MAX_RADIX; radix++) {
@@ -41,6 +66,11 @@ public final class U128 implements Comparable<U128> {
                     DIGITS[radix]++;
                 }
                 BASE[radix] = power;
+                int shift = Long.numberOfLeadingZeros(power);
+                long normalized = power << shift;
+                SHIFT[radix] = shift;
+                NORMALIZED[radix] = normalized;
+                RECIPROCAL[radix] = reciprocalWord(normalized);
             }
         }
     }
@@ -55,21 +85,11 @@ public final class U128 implements Comparable<U128> {
 
     /** Constructs a {@code U128} from raw high and low 64-bit limbs. */
     public static U128 fromBits(@Unsigned long hi, @Unsigned long lo) {
-        if (hi == 0L) {
-            if (lo == 0L) {
-                return ZERO;
-            }
-            if (lo == 1L) {
-                return ONE;
-            }
-        } else if (hi == -1L && lo == -1L) {
-            return MAX;
-        }
         return new U128(hi, lo);
     }
 
     /** Constructs a {@code U128} from high and low {@link U64} limbs. */
-    public static U128 fromLimbs(U64 hi, U64 lo) {
+    public static U128 fromParts(U64 hi, U64 lo) {
         return fromBits(hi.bits(), lo.bits());
     }
 
@@ -91,7 +111,7 @@ public final class U128 implements Comparable<U128> {
     }
 
     /** Returns {@link #ZERO} if {@code value < 0}, otherwise {@code fromBits(0, value)}. */
-    public static U128 saturatingOf(long value) {
+    public static U128 ofSaturated(long value) {
         return value <= 0L ? ZERO : fromBits(0L, value);
     }
 
@@ -140,18 +160,35 @@ public final class U128 implements Comparable<U128> {
 
     /** Parses a {@code U128} from {@code s[begin..end)} in {@code radix}. */
     public static U128 parse(CharSequence s, int begin, int end, int radix) {
-        int first = UnsignedText.firstDigitIndex(s, begin, end, radix);
+        int first = UText.firstDigitIndex(s, begin, end, radix);
         int chunkDigits = Radix.DIGITS[radix];
-        if (end - first <= chunkDigits) {
-            return fromBits(0L, parseGroup(s, first, end, radix));
+        if (end - first > chunkDigits) {
+            while (first < end - 1 && s.charAt(first) == '0') {
+                first++;
+            }
         }
-        long base = Radix.BASE[radix];
-        // All groups after the first occupy chunkDigits digits and fit in one unsigned long.
+        if (radix == 10) {
+            if (s instanceof String) {
+                return parseDecimalString((String) s, first, end, chunkDigits);
+            }
+            return parseDecimalSeq(s, first, end, chunkDigits);
+        }
+        if (s instanceof String) {
+            return parseRadixString((String) s, first, end, radix, chunkDigits);
+        }
+        return parseRadixSeq(s, first, end, radix, chunkDigits);
+    }
+
+    private static U128 parseDecimalString(String s, int first, int end, int chunkDigits) {
+        if (end - first <= chunkDigits) {
+            return fromBits(0L, parseDecimalGroup(s, first, end));
+        }
+        long base = TEN_POW_19;
         int index = first + 1 + (end - first - 1) % chunkDigits;
         long hi = 0L;
-        long lo = parseGroup(s, first, index, radix);
+        long lo = parseDecimalGroup(s, first, index);
         while (index < end) {
-            long group = parseGroup(s, index, index + chunkDigits, radix);
+            long group = parseDecimalGroup(s, index, index + chunkDigits);
             index += chunkDigits;
             long product = lo * base;
             long carry = UMath.mulHigh(lo, base);
@@ -160,7 +197,7 @@ public final class U128 implements Comparable<U128> {
                 carry++;
             }
             long highProduct = hi * base;
-            if (UMath.willMulOverflow(hi, base) || UMath.willAddOverflow(highProduct, carry)) {
+            if (UMath.mulOverflows(hi, base) || UMath.addOverflows(highProduct, carry)) {
                 throw new NumberFormatException("Value exceeds U128 range");
             }
             hi = highProduct + carry;
@@ -168,10 +205,112 @@ public final class U128 implements Comparable<U128> {
         return fromBits(hi, lo);
     }
 
-    private static long parseGroup(CharSequence s, int begin, int end, int radix) {
+    private static U128 parseDecimalSeq(CharSequence s, int first, int end, int chunkDigits) {
+        if (end - first <= chunkDigits) {
+            return fromBits(0L, parseDecimalGroup(s, first, end));
+        }
+        long base = TEN_POW_19;
+        int index = first + 1 + (end - first - 1) % chunkDigits;
+        long hi = 0L;
+        long lo = parseDecimalGroup(s, first, index);
+        while (index < end) {
+            long group = parseDecimalGroup(s, index, index + chunkDigits);
+            index += chunkDigits;
+            long product = lo * base;
+            long carry = UMath.mulHigh(lo, base);
+            lo = product + group;
+            if (UMath.lt(lo, product)) {
+                carry++;
+            }
+            long highProduct = hi * base;
+            if (UMath.mulOverflows(hi, base) || UMath.addOverflows(highProduct, carry)) {
+                throw new NumberFormatException("Value exceeds U128 range");
+            }
+            hi = highProduct + carry;
+        }
+        return fromBits(hi, lo);
+    }
+
+    private static U128 parseRadixString(String s, int first, int end, int radix, int chunkDigits) {
+        if (end - first <= chunkDigits) {
+            return fromBits(0L, parseRadixGroup(s, first, end, radix));
+        }
+        long base = Radix.BASE[radix];
+        int index = first + 1 + (end - first - 1) % chunkDigits;
+        long hi = 0L;
+        long lo = parseRadixGroup(s, first, index, radix);
+        while (index < end) {
+            long group = parseRadixGroup(s, index, index + chunkDigits, radix);
+            index += chunkDigits;
+            long product = lo * base;
+            long carry = UMath.mulHigh(lo, base);
+            lo = product + group;
+            if (UMath.lt(lo, product)) {
+                carry++;
+            }
+            long highProduct = hi * base;
+            if (UMath.mulOverflows(hi, base) || UMath.addOverflows(highProduct, carry)) {
+                throw new NumberFormatException("Value exceeds U128 range");
+            }
+            hi = highProduct + carry;
+        }
+        return fromBits(hi, lo);
+    }
+
+    private static U128 parseRadixSeq(CharSequence s, int first, int end, int radix, int chunkDigits) {
+        if (end - first <= chunkDigits) {
+            return fromBits(0L, parseRadixGroup(s, first, end, radix));
+        }
+        long base = Radix.BASE[radix];
+        int index = first + 1 + (end - first - 1) % chunkDigits;
+        long hi = 0L;
+        long lo = parseRadixGroup(s, first, index, radix);
+        while (index < end) {
+            long group = parseRadixGroup(s, index, index + chunkDigits, radix);
+            index += chunkDigits;
+            long product = lo * base;
+            long carry = UMath.mulHigh(lo, base);
+            lo = product + group;
+            if (UMath.lt(lo, product)) {
+                carry++;
+            }
+            long highProduct = hi * base;
+            if (UMath.mulOverflows(hi, base) || UMath.addOverflows(highProduct, carry)) {
+                throw new NumberFormatException("Value exceeds U128 range");
+            }
+            hi = highProduct + carry;
+        }
+        return fromBits(hi, lo);
+    }
+
+    private static long parseDecimalGroup(String s, int begin, int end) {
         long value = 0L;
         for (int i = begin; i < end; i++) {
-            value = value * radix + UnsignedText.parseDigit(s, i, radix);
+            value = value * 10L + UText.parseDecimalDigit(s.charAt(i), i);
+        }
+        return value;
+    }
+
+    private static long parseDecimalGroup(CharSequence s, int begin, int end) {
+        long value = 0L;
+        for (int i = begin; i < end; i++) {
+            value = value * 10L + UText.parseDecimalDigit(s.charAt(i), i);
+        }
+        return value;
+    }
+
+    private static long parseRadixGroup(String s, int begin, int end, int radix) {
+        long value = 0L;
+        for (int i = begin; i < end; i++) {
+            value = value * radix + UText.parseDigit(s.charAt(i), i, radix);
+        }
+        return value;
+    }
+
+    private static long parseRadixGroup(CharSequence s, int begin, int end, int radix) {
+        long value = 0L;
+        for (int i = begin; i < end; i++) {
+            value = value * radix + UText.parseDigit(s.charAt(i), i, radix);
         }
         return value;
     }
@@ -219,22 +358,22 @@ public final class U128 implements Comparable<U128> {
     }
 
     /** Returns the raw high 64-bit limb. */
-    public @Unsigned long hiBits() {
+    public @Unsigned long highBits() {
         return hi;
     }
 
     /** Returns the raw low 64-bit limb. */
-    public @Unsigned long loBits() {
+    public @Unsigned long lowBits() {
         return lo;
     }
 
     /** Returns the high 64-bit limb as {@link U64}. */
-    public U64 hi() {
+    public U64 high() {
         return U64.fromBits(hi);
     }
 
     /** Returns the low 64-bit limb as {@link U64}. */
-    public U64 lo() {
+    public U64 low() {
         return U64.fromBits(lo);
     }
 
@@ -260,7 +399,7 @@ public final class U128 implements Comparable<U128> {
 
     /** Explicitly truncates to the low 64 bits as {@link U64}. */
     public U64 truncateToU64() {
-        return lo();
+        return low();
     }
 
     /** Safely narrows to {@link U8} if {@code <= 255}, otherwise empty. */
@@ -280,7 +419,7 @@ public final class U128 implements Comparable<U128> {
 
     /** Safely narrows to {@link U64} if high limb is zero, otherwise empty. */
     public Optional<U64> tryToU64() {
-        return hi != 0L ? Optional.empty() : Optional.of(lo());
+        return hi != 0L ? Optional.empty() : Optional.of(low());
     }
 
     /** Converts to signed {@code byte} if in {@code [0, 127]}, otherwise empty. */
@@ -303,104 +442,162 @@ public final class U128 implements Comparable<U128> {
         return (hi != 0L || lo < 0L) ? OptionalLong.empty() : OptionalLong.of(lo);
     }
 
-    private boolean addOverflows(U128 other) {
-        return UMath.willAddOverflow(hi, other.hi) || (hi + other.hi == -1L && UMath.willAddOverflow(lo, other.lo));
-    }
-
-    private boolean mulOverflows(U128 other) {
-        if (hi != 0L && other.hi != 0L) {
-            return true;
-        }
-        if (hi == 0L && other.hi == 0L) {
-            return false;
-        }
-        // Exactly one cross product contributes to the high limb.
-        long high = hi != 0L ? hi : other.hi;
-        long multiplier = hi != 0L ? other.lo : lo;
-        return UMath.willMulOverflow(high, multiplier)
-                || UMath.willAddOverflow(UMath.mulHigh(lo, other.lo), high * multiplier);
-    }
-
     /** Returns {@code (this + other) mod 2^128}. */
-    public U128 wrappingAdd(U128 other) {
-        long carry = UMath.willAddOverflow(lo, other.lo) ? 1L : 0L;
-        return fromBits(hi + other.hi + carry, lo + other.lo);
+    public U128 add(U128 other) {
+        long loSum = lo + other.lo;
+        long carry = UMath.lt(loSum, lo) ? 1L : 0L;
+        return fromBits(hi + other.hi + carry, loSum);
     }
 
     /** Returns {@code (this - other) mod 2^128}. */
-    public U128 wrappingSub(U128 other) {
+    public U128 sub(U128 other) {
         long borrow = UMath.lt(lo, other.lo) ? 1L : 0L;
         return fromBits(hi - other.hi - borrow, lo - other.lo);
     }
 
     /** Returns {@code (this * other) mod 2^128}. */
-    public U128 wrappingMul(U128 other) {
+    public U128 mul(U128 other) {
         long high = UMath.mulHigh(lo, other.lo) + hi * other.lo + lo * other.hi;
         return fromBits(high, lo * other.lo);
     }
 
     /** Returns {@code min(this + other, 2^128 - 1)}. */
-    public U128 saturatingAdd(U128 other) {
-        return addOverflows(other) ? MAX : wrappingAdd(other);
+    public U128 addSaturated(U128 other) {
+        long loSum = lo + other.lo;
+        long carry = UMath.lt(loSum, lo) ? 1L : 0L;
+        long hiPartial = hi + other.hi;
+        if (UMath.lt(hiPartial, hi) || (hiPartial == -1L && carry != 0L)) {
+            return MAX;
+        }
+        return fromBits(hiPartial + carry, loSum);
     }
 
     /** Adds a signed offset, clamping the result to {@code [ZERO, MAX]}. */
-    public U128 saturatingAddSigned(long delta) {
-        return delta < 0L ? saturatingSub(fromBits(0L, -delta)) : saturatingAdd(of(delta));
+    public U128 offsetSaturated(long delta) {
+        return delta < 0L ? subSaturated(fromBits(0L, -delta)) : addSaturated(of(delta));
     }
 
     /** Returns {@code max(this - other, 0)}. */
-    public U128 saturatingSub(U128 other) {
-        return lt(other) ? ZERO : wrappingSub(other);
+    public U128 subSaturated(U128 other) {
+        long borrow = UMath.lt(lo, other.lo) ? 1L : 0L;
+        if (UMath.lt(hi, other.hi) || (hi == other.hi && borrow != 0L)) {
+            return ZERO;
+        }
+        return fromBits(hi - other.hi - borrow, lo - other.lo);
     }
 
     /** Returns {@code min(this * other, 2^128 - 1)}. */
-    public U128 saturatingMul(U128 other) {
-        return mulOverflows(other) ? MAX : wrappingMul(other);
+    public U128 mulSaturated(U128 other) {
+        if (hi != 0L && other.hi != 0L) {
+            return MAX;
+        }
+        long loProd = lo * other.lo;
+        long mulHi = UMath.mulHigh(lo, other.lo);
+        if (hi == 0L && other.hi == 0L) {
+            return fromBits(mulHi, loProd);
+        }
+        long high = hi != 0L ? hi : other.hi;
+        long multiplier = hi != 0L ? other.lo : lo;
+        if (UMath.mulOverflows(high, multiplier)) {
+            return MAX;
+        }
+        long cross = high * multiplier;
+        long hiSum = mulHi + cross;
+        if (UMath.lt(hiSum, mulHi)) {
+            return MAX;
+        }
+        return fromBits(hiSum, loProd);
     }
 
     /** Returns {@code this + other}, throwing {@link ArithmeticException} on overflow. */
-    public U128 strictAdd(U128 other) {
-        if (addOverflows(other)) {
+    public U128 addExact(U128 other) {
+        long loSum = lo + other.lo;
+        long carry = UMath.lt(loSum, lo) ? 1L : 0L;
+        long hiPartial = hi + other.hi;
+        if (UMath.lt(hiPartial, hi) || (hiPartial == -1L && carry != 0L)) {
             throw new ArithmeticException("U128 add overflow");
         }
-        return wrappingAdd(other);
+        return fromBits(hiPartial + carry, loSum);
     }
 
     /** Returns {@code this - other}, throwing {@link ArithmeticException} on underflow. */
-    public U128 strictSub(U128 other) {
-        if (lt(other)) {
+    public U128 subExact(U128 other) {
+        long borrow = UMath.lt(lo, other.lo) ? 1L : 0L;
+        if (UMath.lt(hi, other.hi) || (hi == other.hi && borrow != 0L)) {
             throw new ArithmeticException("U128 sub underflow");
         }
-        return wrappingSub(other);
+        return fromBits(hi - other.hi - borrow, lo - other.lo);
     }
 
     /** Returns {@code this * other}, throwing {@link ArithmeticException} on overflow. */
-    public U128 strictMul(U128 other) {
-        if (mulOverflows(other)) {
+    public U128 mulExact(U128 other) {
+        if (hi != 0L && other.hi != 0L) {
             throw new ArithmeticException("U128 mul overflow");
         }
-        return wrappingMul(other);
+        long loProd = lo * other.lo;
+        long mulHi = UMath.mulHigh(lo, other.lo);
+        if (hi == 0L && other.hi == 0L) {
+            return fromBits(mulHi, loProd);
+        }
+        long high = hi != 0L ? hi : other.hi;
+        long multiplier = hi != 0L ? other.lo : lo;
+        if (UMath.mulOverflows(high, multiplier)) {
+            throw new ArithmeticException("U128 mul overflow");
+        }
+        long cross = high * multiplier;
+        long hiSum = mulHi + cross;
+        if (UMath.lt(hiSum, mulHi)) {
+            throw new ArithmeticException("U128 mul overflow");
+        }
+        return fromBits(hiSum, loProd);
     }
 
     /** Returns {@code this + other}, or empty on overflow. */
     public Optional<U128> tryAdd(U128 other) {
-        return addOverflows(other) ? Optional.empty() : Optional.of(wrappingAdd(other));
+        long loSum = lo + other.lo;
+        long carry = UMath.lt(loSum, lo) ? 1L : 0L;
+        long hiPartial = hi + other.hi;
+        if (UMath.lt(hiPartial, hi) || (hiPartial == -1L && carry != 0L)) {
+            return Optional.empty();
+        }
+        return Optional.of(fromBits(hiPartial + carry, loSum));
     }
 
     /** Adds a signed offset, or returns empty if the result is outside {@code [ZERO, MAX]}. */
-    public Optional<U128> tryAddSigned(long delta) {
+    public Optional<U128> tryOffset(long delta) {
         return delta < 0L ? trySub(fromBits(0L, -delta)) : tryAdd(of(delta));
     }
 
     /** Returns {@code this - other}, or empty on underflow. */
     public Optional<U128> trySub(U128 other) {
-        return lt(other) ? Optional.empty() : Optional.of(wrappingSub(other));
+        long borrow = UMath.lt(lo, other.lo) ? 1L : 0L;
+        if (UMath.lt(hi, other.hi) || (hi == other.hi && borrow != 0L)) {
+            return Optional.empty();
+        }
+        return Optional.of(fromBits(hi - other.hi - borrow, lo - other.lo));
     }
 
     /** Returns {@code this * other}, or empty on overflow. */
     public Optional<U128> tryMul(U128 other) {
-        return mulOverflows(other) ? Optional.empty() : Optional.of(wrappingMul(other));
+        if (hi != 0L && other.hi != 0L) {
+            return Optional.empty();
+        }
+        long loProd = lo * other.lo;
+        long mulHi = UMath.mulHigh(lo, other.lo);
+        if (hi == 0L && other.hi == 0L) {
+            return Optional.of(fromBits(mulHi, loProd));
+        }
+        long high = hi != 0L ? hi : other.hi;
+        long multiplier = hi != 0L ? other.lo : lo;
+        if (UMath.mulOverflows(high, multiplier)) {
+            return Optional.empty();
+        }
+        long cross = high * multiplier;
+        long hiSum = mulHi + cross;
+        if (UMath.lt(hiSum, mulHi)) {
+            return Optional.empty();
+        }
+        return Optional.of(fromBits(hiSum, loProd));
     }
 
     private static int compare128(long aHi, long aLo, long bHi, long bLo) {
@@ -408,9 +605,50 @@ public final class U128 implements Comparable<U128> {
         return cmp != 0 ? cmp : UMath.compare(aLo, bLo);
     }
 
+    /** Computes the Möller-Granlund reciprocal for a normalized divisor ({@code d >= 2^63}). */
+    private static long reciprocalWord(long d) {
+        long d0 = d & 1L;
+        int d9 = (int) (d >>> 55);
+        long d40 = (d >>> 24) + 1L;
+        long d63 = (d >>> 1) + d0;
+        long v0 = RECIPROCAL_TABLE[d9 - 256] & 0xFFFFL;
+        long v1 = (v0 << 11) - ((v0 * v0 * d40) >>> 40) - 1L;
+        // Unsigned >>> 47 is critical: v1 * ((1L << 60) - v1 * d40) can exceed Long.MAX_VALUE.
+        long v2 = (v1 << 13) + ((v1 * ((1L << 60) - v1 * d40)) >>> 47);
+        long e = -(v2 * d63) + ((v2 >>> 1) & -d0);
+        long v3 = (v2 << 31) + (UMath.mulHigh(v2, e) >>> 1);
+        long tLo = v3 * d;
+        long tHi = UMath.mulHigh(v3, d);
+        long sLo = tLo + d;
+        long sHi = tHi + (UMath.lt(sLo, d) ? 1L : 0L);
+        return v3 - sHi - d;
+    }
+
+    /**
+     * Divides {@code (u1, u0)} by normalized {@code d >= 2^63} using precomputed reciprocal
+     * {@code v = floor((2^128 - 1) / d) - 2^64} (Möller-Granlund 2010, Algorithm 4).
+     * Requires {@code u1 < d} unsigned so that the quotient fits in one unsigned {@code long}.
+     */
+    private static long divideNormalized(long u1, long u0, long d, long v) {
+        long pLo = u1 * v;
+        long pHi = UMath.mulHigh(u1, v);
+        long q0 = pLo + u0;
+        long carry = UMath.lt(q0, pLo) ? 1L : 0L;
+        long q1 = pHi + u1 + carry + 1L;
+        long r = u0 - q1 * d;
+        if (UMath.gt(r, q0)) {
+            q1--;
+            r += d;
+        }
+        if (UMath.ge(r, d)) {
+            q1++;
+        }
+        return q1;
+    }
+
     /**
      * Divides two limbs by one using two base-2^32 quotient digits. The unsigned high limb
-     * must be less than the divisor so that the result fits in a long.
+     * must be less than the divisor so that the result fits in a {@code long}.
      */
     private static long divideToLong(long high, long low, long divisor) {
         int shift = Long.numberOfLeadingZeros(divisor);
@@ -480,13 +718,13 @@ public final class U128 implements Comparable<U128> {
     }
 
     /** Returns {@code ceil(this / other)}. */
-    public U128 divCeil(U128 other) {
+    public U128 ceilDiv(U128 other) {
         if (other.hi != 0L) {
             return divideWide(other, Division.CEILING);
         }
         U128 quotient = divideByLong(other.lo);
         // The remainder fits in one limb, so comparing just the low product is sufficient.
-        return quotient.lo * other.lo == lo ? quotient : quotient.wrappingAdd(ONE);
+        return quotient.lo * other.lo == lo ? quotient : quotient.add(ONE);
     }
 
     private enum Division {
@@ -547,7 +785,7 @@ public final class U128 implements Comparable<U128> {
     /** Rounds up to the next multiple of {@code multiple}. */
     public U128 nextMultipleOf(U128 multiple) {
         U128 remainder = rem(multiple);
-        return remainder.isZero() ? this : strictAdd(multiple.wrappingSub(remainder));
+        return remainder.isZero() ? this : addExact(multiple.sub(remainder));
     }
 
     /** Rounds up to the next multiple of {@code multiple}, or empty on zero/overflow. */
@@ -556,16 +794,24 @@ public final class U128 implements Comparable<U128> {
             return Optional.empty();
         }
         U128 remainder = rem(multiple);
-        return remainder.isZero() ? Optional.of(this) : tryAdd(multiple.wrappingSub(remainder));
+        return remainder.isZero() ? Optional.of(this) : tryAdd(multiple.sub(remainder));
     }
 
     /** Returns the integer square root, rounded down. */
-    public U128 isqrt() {
+    public U128 sqrt() {
         if (hi == 0L) {
-            return fromBits(0L, UMath.isqrt(lo));
+            return fromBits(0L, UMath.sqrt(lo));
         }
-        // Start with all ones in the ceil(bitLength / 2) possible root bits.
-        long root = -1L >>> (Long.numberOfLeadingZeros(hi) / 2);
+        if (hi == -1L) {
+            return fromBits(0L, -1L);
+        }
+        // Seed with a 52-bit upper bound derived from Math.sqrt on the top 64 significant bits.
+        int halfShift = Long.numberOfLeadingZeros(hi) >>> 1;
+        int shift = halfShift << 1;
+        long top = shift == 0 ? hi : (hi << shift) | (lo >>> (64 - shift));
+        long scaled = (long) (Math.sqrt(UMath.toUnsignedDouble(top)) * 0x1.0p30);
+        long est = scaled >= (1L << 62) ? -1L : (scaled << 2);
+        long root = UMath.addSaturated(est, 1L << 12) >>> halfShift;
         // Newton steps descend to floor(sqrt(this)), which is at least hi.
         // When root == hi the quotient would no longer fit in one limb.
         while (UMath.gt(root, hi)) {
@@ -579,12 +825,12 @@ public final class U128 implements Comparable<U128> {
     }
 
     /** Returns {@code floor(log2(this))}, throwing {@link ArithmeticException} for zero. */
-    public int ilog2() {
-        return hi == 0L ? UMath.ilog2(lo) : Long.SIZE + UMath.ilog2(hi);
+    public int log2() {
+        return hi == 0L ? UMath.log2(lo) : Long.SIZE + UMath.log2(hi);
     }
 
     /** Returns {@code floor(log10(this))}, throwing {@link ArithmeticException} for zero. */
-    public int ilog10() {
+    public int log10() {
         if (isZero()) {
             throw new ArithmeticException("Logarithm of zero");
         }
@@ -592,21 +838,21 @@ public final class U128 implements Comparable<U128> {
     }
 
     /** Returns {@code true} if this value is a power of two. */
-    public boolean isPowerOfTwo() {
-        return (hi == 0L && UMath.isPowerOfTwo(lo)) || (lo == 0L && UMath.isPowerOfTwo(hi));
+    public boolean isPow2() {
+        return (hi == 0L && UMath.isPow2(lo)) || (lo == 0L && UMath.isPow2(hi));
     }
 
     /** Returns the smallest power of two {@code >= this} ({@code 0 -> 1}). */
-    public U128 nextPowerOfTwo() {
+    public U128 nextPow2() {
         int exponent = nextPowerExponent();
         if (exponent == BITS) {
-            throw new ArithmeticException("U128 nextPowerOfTwo overflow");
+            throw new ArithmeticException("U128 nextPow2 overflow");
         }
         return ONE.shl(exponent);
     }
 
     /** Returns the smallest power of two {@code >= this}, or empty on overflow. */
-    public Optional<U128> tryNextPowerOfTwo() {
+    public Optional<U128> tryNextPow2() {
         return ONE.tryShl(nextPowerExponent());
     }
 
@@ -669,13 +915,13 @@ public final class U128 implements Comparable<U128> {
 
     /** Returns {@code |this - other|}. */
     public U128 absDiff(U128 other) {
-        return gt(other) ? wrappingSub(other) : other.wrappingSub(this);
+        return gt(other) ? sub(other) : other.sub(this);
     }
 
     /** Returns {@code this - other}, or empty if it does not fit in a signed {@code long}. */
     public OptionalLong trySignedDiff(U128 other) {
         boolean negative = lt(other);
-        U128 magnitude = negative ? other.wrappingSub(this) : wrappingSub(other);
+        U128 magnitude = negative ? other.sub(this) : sub(other);
         long limit = negative ? Long.MIN_VALUE : Long.MAX_VALUE;
         if (magnitude.hi != 0L || UMath.gt(magnitude.lo, limit)) {
             return OptionalLong.empty();
@@ -685,7 +931,7 @@ public final class U128 implements Comparable<U128> {
 
     /** Returns {@code floor((this + other) / 2)} without overflow. */
     public U128 midpoint(U128 other) {
-        return xor(other).shr(1).wrappingAdd(and(other));
+        return xor(other).shr(1).add(and(other));
     }
 
     /** Returns bitwise AND. */
@@ -753,7 +999,7 @@ public final class U128 implements Comparable<U128> {
     }
 
     /** Returns the population count. */
-    public int countOnes() {
+    public int bitCount() {
         return Long.bitCount(hi) + Long.bitCount(lo);
     }
 
@@ -789,33 +1035,47 @@ public final class U128 implements Comparable<U128> {
         if (hi == 0L) {
             return UMath.decimalLength(lo);
         }
-        if (UMath.ge(hi, TEN_POW_19)) {
+        if (hi < 0L) {
             return MAX_DECIMAL_DIGITS;
         }
-        return UMath.decimalLength(divideToLong(hi, lo, TEN_POW_19)) + 19;
+        int exponent = (BITS - 1) - Long.numberOfLeadingZeros(hi);
+        int digits = 1 + ((exponent * 1233) >>> 12);
+        return compare128(hi, lo, POW10_HI[digits], POW10_LO[digits]) >= 0 ? digits + 1 : digits;
     }
 
     /** Writes ASCII decimal digits to {@code dst[off..]} and returns bytes written. */
-    public int writeAscii(byte[] dst, int off) {
+    public int writeDecAscii(byte[] dst, int off) {
         if (hi == 0L) {
-            return UMath.writeAscii(dst, off, lo);
+            return UMath.writeDecAscii(dst, off, lo);
         }
         if (UMath.lt(hi, TEN_POW_19)) {
-            long head = divideToLong(hi, lo, TEN_POW_19);
+            long head = divideNormalized(hi, lo, TEN_POW_19, V_TEN_POW_19);
             int headLength = UMath.decimalLength(head);
             UMath.checkBounds(dst.length, off, headLength + 19);
-            UnsignedText.writeDecimalDigits(dst, off, head, headLength);
-            UnsignedText.writeDecimalDigits(dst, off + headLength, lo - head * TEN_POW_19, 19);
+            UText.writeDecimalDigits(dst, off, head, headLength);
+            UText.writeDecimalDigits(dst, off + headLength, lo - head * TEN_POW_19, 19);
             return headLength + 19;
         }
 
         // The high limb of the quotient is exactly one. The full value has 39 digits.
         UMath.checkBounds(dst.length, off, MAX_DECIMAL_DIGITS);
-        long quotientLo = divideToLong(hi - TEN_POW_19, lo, TEN_POW_19);
-        long head = divideToLong(1L, quotientLo, TEN_POW_19);
+        long quotientLo = divideNormalized(hi - TEN_POW_19, lo, TEN_POW_19, V_TEN_POW_19);
+        long low19 = lo - quotientLo * TEN_POW_19;
+        int head;
+        long mid19;
+        if (UMath.ge(quotientLo, THREE_E19_MINUS_2_64)) {
+            head = 3;
+            mid19 = quotientLo - THREE_E19_MINUS_2_64;
+        } else if (UMath.ge(quotientLo, TWO_E19_MINUS_2_64)) {
+            head = 2;
+            mid19 = quotientLo - TWO_E19_MINUS_2_64;
+        } else {
+            head = 1;
+            mid19 = quotientLo - TEN_POW_19;
+        }
         dst[off] = (byte) ('0' + head);
-        UnsignedText.writeDecimalDigits(dst, off + 1, quotientLo - head * TEN_POW_19, 19);
-        UnsignedText.writeDecimalDigits(dst, off + 20, lo - quotientLo * TEN_POW_19, 19);
+        UText.writeDecimalDigits(dst, off + 1, mid19, 19);
+        UText.writeDecimalDigits(dst, off + 20, low19, 19);
         return MAX_DECIMAL_DIGITS;
     }
 
@@ -826,8 +1086,8 @@ public final class U128 implements Comparable<U128> {
             return UMath.toUnsignedString(lo);
         }
         byte[] buf = new byte[MAX_DECIMAL_DIGITS];
-        int len = writeAscii(buf, 0);
-        return new String(buf, 0, len, StandardCharsets.US_ASCII);
+        int len = writeDecAscii(buf, 0);
+        return new String(buf, 0, len, StandardCharsets.ISO_8859_1);
     }
 
     /** Formats in {@code radix} ({@code 2..36}), defaulting to decimal for other values. */
@@ -844,32 +1104,39 @@ public final class U128 implements Comparable<U128> {
         int pos = buf.length;
         long high = hi;
         long low = lo;
-        if (UMath.isPowerOfTwo(radix)) {
+        if (UMath.isPow2(radix)) {
             int mask = radix - 1;
             while (pos > 0) {
-                buf[--pos] = UnsignedText.digit((int) low & mask);
+                buf[--pos] = UText.digit((int) low & mask);
                 low = (low >>> bitsPerDigit) | (high << (64 - bitsPerDigit));
                 high >>>= bitsPerDigit;
             }
         } else {
             long base = Radix.BASE[radix];
+            int shift = Radix.SHIFT[radix];
+            long normalized = Radix.NORMALIZED[radix];
+            long reciprocal = Radix.RECIPROCAL[radix];
+            int groupDigits = Radix.DIGITS[radix];
             while (high != 0L) {
                 long quotientHi = UMath.lt(high, base) ? 0L : UMath.div(high, base);
-                long quotientLo = divideToLong(high - quotientHi * base, low, base);
-                pos = writeGroup(buf, pos, low - quotientLo * base, radix, Radix.DIGITS[radix]);
+                long remHi = high - quotientHi * base;
+                long u1 = shift == 0 ? remHi : (remHi << shift) | (low >>> (64 - shift));
+                long u0 = low << shift;
+                long quotientLo = divideNormalized(u1, u0, normalized, reciprocal);
+                pos = writeGroup(buf, pos, low - quotientLo * base, radix, groupDigits);
                 high = quotientHi;
                 low = quotientLo;
             }
             pos = writeGroup(buf, pos, low, radix, 1);
         }
-        return new String(buf, pos, buf.length - pos, StandardCharsets.US_ASCII);
+        return new String(buf, pos, buf.length - pos, StandardCharsets.ISO_8859_1);
     }
 
     private static int writeGroup(byte[] buf, int pos, long value, int radix, int minDigits) {
         int limit = pos - minDigits;
         do {
             long quotient = UMath.div(value, radix);
-            buf[--pos] = UnsignedText.digit((int) (value - quotient * radix));
+            buf[--pos] = UText.digit((int) (value - quotient * radix));
             value = quotient;
         } while (value != 0L || pos > limit);
         return pos;
@@ -878,15 +1145,15 @@ public final class U128 implements Comparable<U128> {
     /** Formats as 32 lowercase hexadecimal digits. */
     public String toFixedHex() {
         byte[] buf = new byte[32];
-        writeFixedHexAscii(buf, 0);
-        return new String(buf, StandardCharsets.US_ASCII);
+        writeHexAscii(buf, 0);
+        return new String(buf, StandardCharsets.ISO_8859_1);
     }
 
     /** Writes 32 lowercase ASCII hexadecimal digits and returns the number of bytes written. */
-    public int writeFixedHexAscii(byte[] dst, int off) {
+    public int writeHexAscii(byte[] dst, int off) {
         UMath.checkBounds(dst.length, off, 32);
-        UnsignedText.writeHexDigits(dst, off, hi, 16);
-        UnsignedText.writeHexDigits(dst, off + 16, lo, 16);
+        UText.writeHexDigits(dst, off, hi, 16);
+        UText.writeHexDigits(dst, off + 16, lo, 16);
         return 32;
     }
 

@@ -53,7 +53,7 @@ class UMathLintTest {
     @Test
     void detectsAllFiveMisuseRules() throws IOException {
         String source = """
-            import dev.gateguardian.umath.annotation.Unsigned;
+            import dev.gateguardian.umath.Unsigned;
 
             class Bad {
                 @Unsigned int field = -1;
@@ -62,11 +62,11 @@ class UMathLintTest {
                     return a < b;
                 }
 
-                int div(@Unsigned int a, int b) {
+                int divide(@Unsigned int a, int b) {
                     return a / b;
                 }
 
-                int rem(@Unsigned int a, int b) {
+                int remainder(@Unsigned int a, int b) {
                     return a % b;
                 }
 
@@ -136,6 +136,11 @@ class UMathLintTest {
 
         CompileResult res = compile("Bad", source, "-Xplugin:UMathLint");
         assertFalse(res.success(), "Expected compilation errors");
+        for (String suggestion : List.of("UMath.lt or UMath.compare", "UMath.div.", "UMath.rem.")) {
+            assertTrue(
+                    res.diagnostics().stream().anyMatch(d -> d.getMessage(null).contains(suggestion)),
+                    "Missing suggestion " + suggestion);
+        }
         assertEquals(
                 1,
                 res.countRule(UMathLintScanner.RULE_SIGNED_COMPARISON, Diagnostic.Kind.ERROR),
@@ -162,7 +167,7 @@ class UMathLintTest {
     void allowsSafeIdiomsAndSuppression() throws IOException {
         String source = """
             import dev.gateguardian.umath.UMath;
-            import dev.gateguardian.umath.annotation.Unsigned;
+            import dev.gateguardian.umath.Unsigned;
 
             record Packet(@Unsigned int len, @Unsigned byte tag) {}
 
@@ -175,7 +180,7 @@ class UMathLintTest {
                     return UMath.lt(a, b) && UMath.ge(b, a);
                 }
 
-                int div(@Unsigned int a, @Unsigned int b) {
+                int divide(@Unsigned int a, @Unsigned int b) {
                     return UMath.div(a, b) + UMath.rem(a, b);
                 }
 
@@ -215,20 +220,20 @@ class UMathLintTest {
     @Test
     void checksUnsignedResultsFromTheCoreJar() throws IOException {
         String source = """
-            import static dev.gateguardian.umath.Unsigned.u64Bits;
+            import static dev.gateguardian.umath.UInts.u64Bits;
             import dev.gateguardian.umath.*;
             import java.nio.ByteBuffer;
 
             class RawResults {
                 void read(byte[] data, ByteBuffer buffer) {
                     boolean negative = UMath.parseU32("4294967295") < 0;
-                    boolean less = UnsignedArrays.max(data) < (byte) 0;
-                    boolean smaller = UMath.saturatingAddSigned(1L, -2L) < 0L;
-                    boolean larger = UMath.isqrt(-1) > 42;
+                    boolean less = UArrays.max(data) < (byte) 0;
+                    boolean smaller = UMath.offsetSaturated(1L, -2L) < 0L;
+                    boolean larger = UMath.sqrt(-1) > 42;
                     int quotient = UMath.readU32BE(data, 0) / 2;
-                    long remainder = UMath.saturatingAdd(1L, 2L) % 2L;
+                    long remainder = UMath.addSaturated(1L, 2L) % 2L;
                     int shift = U32.MAX.bits() >> 1;
-                    String text = "limbs=" + U128.MAX.hiBits() + U128.MAX.loBits();
+                    String text = "limbs=" + U128.MAX.highBits() + U128.MAX.lowBits();
                     long extended = UMath.readU32LE(buffer, 0);
                     int wrongWidth = UMath.div(UMath.parseU8("255"), 2);
                     U64 widened = u64Bits(U32.MAX.bits());
@@ -250,27 +255,26 @@ class UMathLintTest {
     @Test
     void allowsExplicitWideningAndSignedResultsFromTheCoreJar() throws IOException {
         String source = """
-            import static dev.gateguardian.umath.Unsigned.u32Bits;
+            import static dev.gateguardian.umath.UInts.u32Bits;
             import dev.gateguardian.umath.*;
-            import dev.gateguardian.umath.annotation.Unsigned;
 
             class SafeResults {
                 void read(byte[] data) {
                     @Unsigned int raw = UMath.readU32BE(data, 0);
                     U64 size = u32Bits(raw).toU64();
-                    long end = UMath.strictAdd(1L, UMath.toUnsignedLong(raw));
+                    long end = UMath.addExact(1L, UMath.toUnsignedLong(raw));
                     byte half = UMath.div(UMath.parseU8("255"), (byte) 2);
                     int unsigned = UMath.toUnsignedInt(U8.MAX.bits()) / 2;
                     String label = "size=" + UMath.toUnsignedLong(U32.MAX.bits());
                     boolean failed = UMath.checkedAdd(raw, 1) < 0;
                     boolean less = UMath.compare(raw, 0) < 0;
-                    boolean absent = UnsignedArrays.binarySearch(data, U8.MAX.bits()) < 0;
-                    int bytes = UMath.writeAscii(data, 0, raw) / 2;
+                    boolean absent = UArrays.binarySearch(data, U8.MAX.bits()) < 0;
+                    int bytes = UMath.writeDecAscii(data, 0, raw) / 2;
                     boolean shorter = UMath.leadingZeros(raw) < UMath.decimalLength(raw);
-                    boolean sameExponent = UMath.ilog2(raw) <= UMath.ilog10(raw);
-                    byte offset = UMath.saturatingAddSigned(UMath.parseU8("255"), -10);
+                    boolean sameExponent = UMath.log2(raw) <= UMath.log10(raw);
+                    byte offset = UMath.offsetSaturated(UMath.parseU8("255"), -10);
                     boolean backwards = U32.ZERO.trySignedDiff(U32.ONE).getAsInt() < 0;
-                    String text = UMath.toUnsignedString(UMath.wrappingMul(raw, 2));
+                    String text = UMath.toUnsignedString(UMath.mul(raw, 2));
                 }
             }
             """;
@@ -282,7 +286,7 @@ class UMathLintTest {
     @Test
     void detectsRecordComponentMisuse() throws IOException {
         String source = """
-            import dev.gateguardian.umath.annotation.Unsigned;
+            import dev.gateguardian.umath.Unsigned;
 
             record Rec(@Unsigned int len) {
                 boolean bad(Rec other) {
@@ -301,7 +305,7 @@ class UMathLintTest {
     @Test
     void honorsWarnAndOffModes() throws IOException {
         String source = """
-            import dev.gateguardian.umath.annotation.Unsigned;
+            import dev.gateguardian.umath.Unsigned;
 
             class WarnMe {
                 boolean f(@Unsigned int a, @Unsigned int b) {
@@ -321,7 +325,7 @@ class UMathLintTest {
     @Test
     void reportsEachAnalyzedClassOnceAndRespectsAnnotationIdentity() throws IOException {
         String source = """
-            import dev.gateguardian.umath.annotation.Unsigned;
+            import dev.gateguardian.umath.Unsigned;
             import java.lang.annotation.*;
             import java.util.function.IntSupplier;
 
@@ -351,7 +355,7 @@ class UMathLintTest {
     @Test
     void checksWideningInAssignmentsArraysAndVarargs() throws IOException {
         String source = """
-            import dev.gateguardian.umath.annotation.Unsigned;
+            import dev.gateguardian.umath.Unsigned;
             class Widening {
                 Widening(long... args) {}
                 void consume(int first, long... rest) {}
@@ -377,7 +381,7 @@ class UMathLintTest {
     @Test
     void suppressesOnlyTheNamedRules() throws IOException {
         String source = """
-            import dev.gateguardian.umath.annotation.Unsigned;
+            import dev.gateguardian.umath.Unsigned;
             class Suppression {
                 @SuppressWarnings({"unused", "umath:signed-comparison"})
                 boolean compare(@Unsigned int x) {
@@ -395,7 +399,7 @@ class UMathLintTest {
     @Test
     void leavesInvalidAnnotationsAndExpressionsToJavac() throws IOException {
         String source = """
-            import dev.gateguardian.umath.annotation.Unsigned;
+            import dev.gateguardian.umath.Unsigned;
             class Invalid {
                 @SuppressWarnings(7)
                 boolean compare(@Unsigned int x) { return x < 1; }
@@ -414,7 +418,7 @@ class UMathLintTest {
     @Test
     void autoStartsFromProcessorPathWithoutFlags() throws IOException {
         String source = """
-            import dev.gateguardian.umath.annotation.Unsigned;
+            import dev.gateguardian.umath.Unsigned;
 
             class AutoStart {
                 String bad(@Unsigned int a) {

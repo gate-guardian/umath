@@ -3,18 +3,18 @@
 package dev.gateguardian.umath;
 
 /** Java 18+ provides all three operations with primitive implementations. */
-final class UnsignedLongMath {
-    private UnsignedLongMath() {}
+final class U64Math {
+    private U64Math() {}
 
-    static long multiplyHigh(long x, long y) {
+    static long mulHigh(long x, long y) {
         return Math.unsignedMultiplyHigh(x, y);
     }
 
-    static long divide(long dividend, long divisor) {
+    static long div(long dividend, long divisor) {
         return Long.divideUnsigned(dividend, divisor);
     }
 
-    static long remainder(long dividend, long divisor) {
+    static long rem(long dividend, long divisor) {
         return Long.remainderUnsigned(dividend, divisor);
     }
 }

@@ -5,6 +5,7 @@ package dev.gateguardian.umath.bench;
 import dev.gateguardian.umath.U128;
 import dev.gateguardian.umath.U64;
 import java.math.BigInteger;
+import java.util.Random;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
@@ -29,6 +30,13 @@ public class U128Benchmark {
     private String decimal;
     private byte[] asciiBuffer;
     private byte[] exactBuffer;
+    private U128[] values;
+    private U128[] operands;
+    private U64[] divisors64;
+    private String[] decimals;
+    private String[] hexStrings;
+    private int index;
+    private long smallValue;
 
     @Setup
     public void setup() {
@@ -41,11 +49,33 @@ public class U128Benchmark {
         decimal = value.toString();
         asciiBuffer = new byte[48];
         exactBuffer = new byte[decimal.length()];
+
+        Random rng = new Random(0x5EED_128L);
+        values = new U128[64];
+        operands = new U128[64];
+        divisors64 = new U64[64];
+        decimals = new String[64];
+        hexStrings = new String[64];
+        for (int i = 0; i < 64; i++) {
+            int bits = 1 + ((i * 2) % 128);
+            BigInteger v = new BigInteger(bits, rng);
+            BigInteger o = new BigInteger(Math.max(1, bits - (i % 17)), rng).max(BigInteger.ONE);
+            long d = rng.nextLong() | 1L;
+            if ((i & 1) == 0) {
+                d = (d & 0x7FFF_FFFF_FFFF_FFFFL) | 1L;
+            }
+            values[i] = U128.parse(v.toString());
+            operands[i] = U128.parse(o.toString());
+            divisors64[i] = U64.fromBits(d);
+            decimals[i] = values[i].toString();
+            hexStrings[i] = values[i].toFixedHex();
+        }
+        smallValue = 1L;
     }
 
     @Benchmark
     public U128 u128Mul() {
-        return value.wrappingMul(operand);
+        return value.mul(operand);
     }
 
     @Benchmark
@@ -79,8 +109,8 @@ public class U128Benchmark {
     }
 
     @Benchmark
-    public int u128WriteAscii() {
-        return value.writeAscii(asciiBuffer, 0);
+    public int u128WriteDecAscii() {
+        return value.writeDecAscii(asciiBuffer, 0);
     }
 
     @Benchmark
@@ -89,13 +119,13 @@ public class U128Benchmark {
     }
 
     @Benchmark
-    public int u128WriteAsciiExact() {
-        return value.writeAscii(exactBuffer, 0);
+    public int u128WriteDecAsciiExact() {
+        return value.writeDecAscii(exactBuffer, 0);
     }
 
     @Benchmark
-    public int u128WriteFixedHexAscii() {
-        return value.writeFixedHexAscii(asciiBuffer, 0);
+    public int u128WriteHexAscii() {
+        return value.writeHexAscii(asciiBuffer, 0);
     }
 
     @Benchmark
@@ -106,5 +136,102 @@ public class U128Benchmark {
     @Benchmark
     public String bigIntToDecimal() {
         return bigValue.toString();
+    }
+
+    @Benchmark
+    public U128 u128Sqrt() {
+        int i = index++ & 63;
+        return values[i].sqrt();
+    }
+
+    @Benchmark
+    public U128 u128MulSaturated() {
+        int i = index++ & 63;
+        return values[i].mulSaturated(operands[i]);
+    }
+
+    @Benchmark
+    public U128 u128MulExact() {
+        int i = index++ & 63;
+        U128 a = values[i];
+        U128 b = a.highBits() != 0L ? operand.shr(64) : operands[i];
+        return a.mulExact(b.isZero() ? U128.ONE : b);
+    }
+
+    @Benchmark
+    public String u128ToRadix36() {
+        int i = index++ & 63;
+        return values[i].toString(36);
+    }
+
+    @Benchmark
+    public U128 u128ParseRadix16() {
+        int i = index++ & 63;
+        return U128.parse(hexStrings[i], 16);
+    }
+
+    @Benchmark
+    public long u128Div64Batch() {
+        long acc = 0L;
+        for (int i = 0; i < 64; i++) {
+            acc ^= values[i].div(divisors64[i]).lowBits();
+        }
+        return acc;
+    }
+
+    @Benchmark
+    public long u128Div128Batch() {
+        long acc = 0L;
+        for (int i = 0; i < 64; i++) {
+            acc ^= values[i].div(operands[i]).lowBits();
+        }
+        return acc;
+    }
+
+    @Benchmark
+    public int u128DecimalLengthBatch() {
+        int acc = 0;
+        for (int i = 0; i < 64; i++) {
+            acc += values[i].decimalLength();
+        }
+        return acc;
+    }
+
+    @Benchmark
+    public int u128WriteDecAsciiBatch() {
+        int acc = 0;
+        for (int i = 0; i < 64; i++) {
+            acc += values[i].writeDecAscii(asciiBuffer, 0);
+        }
+        return acc;
+    }
+
+    @Benchmark
+    public long u128ParseDecimalBatch() {
+        long acc = 0L;
+        for (int i = 0; i < 64; i++) {
+            acc ^= U128.parse(decimals[i]).lowBits();
+        }
+        return acc;
+    }
+
+    @Benchmark
+    public long u128ChainNoEscape() {
+        U128 acc = value;
+        for (int i = 0; i < 64; i++) {
+            acc = acc.mul(operands[i]).add(values[i]);
+        }
+        return acc.lowBits();
+    }
+
+    @Benchmark
+    public U128 u128EscapeSmall() {
+        return U128.fromBits(0L, smallValue);
+    }
+
+    @Benchmark
+    public U128 u128EscapeLarge() {
+        int i = index++ & 63;
+        return U128.fromBits(values[i].highBits() | 1L, values[i].lowBits());
     }
 }

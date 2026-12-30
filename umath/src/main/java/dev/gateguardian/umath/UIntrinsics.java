@@ -2,11 +2,14 @@
 
 package dev.gateguardian.umath;
 
+import java.nio.ByteOrder;
 import org.jspecify.annotations.Nullable;
 
-/** Java 8 array access, unsigned comparison and range parsing. */
-final class UnsignedIntrinsics {
-    private UnsignedIntrinsics() {}
+/** Java 8 array access and unsigned comparison. */
+final class UIntrinsics {
+    private static final boolean BIG_ENDIAN = ByteOrder.nativeOrder() == ByteOrder.BIG_ENDIAN;
+
+    private UIntrinsics() {}
 
     static short readU16BE(byte[] buf, int off) {
         UMath.checkBounds(buf.length, off, 2);
@@ -110,6 +113,22 @@ final class UnsignedIntrinsics {
         buf[off + 7] = (byte) (v >>> 56);
     }
 
+    static void writeU16NE(byte[] buf, int off, short v) {
+        if (BIG_ENDIAN) {
+            writeU16BE(buf, off, v);
+        } else {
+            writeU16LE(buf, off, v);
+        }
+    }
+
+    static void writeU32NE(byte[] buf, int off, int v) {
+        if (BIG_ENDIAN) {
+            writeU32BE(buf, off, v);
+        } else {
+            writeU32LE(buf, off, v);
+        }
+    }
+
     @SuppressWarnings("ReferenceEquality") // Fast path for identical array references, including two nulls.
     private static boolean sameArray(@Nullable Object a, @Nullable Object b) {
         return a == b;
@@ -129,18 +148,39 @@ final class UnsignedIntrinsics {
     }
 
     static int compareUnsigned(byte[] a, int aFrom, int aTo, byte[] b, int bFrom, int bTo) {
-        UnsignedArrays.checkRange(a.length, aFrom, aTo);
-        UnsignedArrays.checkRange(b.length, bFrom, bTo);
+        UArrays.checkRange(a.length, aFrom, aTo);
+        UArrays.checkRange(b.length, bFrom, bTo);
         int aLength = aTo - aFrom;
         int bLength = bTo - bFrom;
         int common = Math.min(aLength, bLength);
-        for (int i = 0; i < common; i++) {
+        int i = 0;
+        while (i + 8 <= common) {
+            long wordA = readU64BEUnchecked(a, aFrom + i);
+            long wordB = readU64BEUnchecked(b, bFrom + i);
+            if (wordA != wordB) {
+                return Long.compareUnsigned(wordA, wordB);
+            }
+            i += 8;
+        }
+        while (i < common) {
             int comparison = UMath.compare(a[aFrom + i], b[bFrom + i]);
             if (comparison != 0) {
                 return comparison;
             }
+            i++;
         }
         return aLength - bLength;
+    }
+
+    private static long readU64BEUnchecked(byte[] buf, int off) {
+        return ((buf[off] & 0xFFL) << 56)
+                | ((buf[off + 1] & 0xFFL) << 48)
+                | ((buf[off + 2] & 0xFFL) << 40)
+                | ((buf[off + 3] & 0xFFL) << 32)
+                | ((buf[off + 4] & 0xFFL) << 24)
+                | ((buf[off + 5] & 0xFFL) << 16)
+                | ((buf[off + 6] & 0xFFL) << 8)
+                | (buf[off + 7] & 0xFFL);
     }
 
     static int compareUnsigned(short @Nullable [] a, short @Nullable [] b) {
@@ -157,8 +197,8 @@ final class UnsignedIntrinsics {
     }
 
     static int compareUnsigned(short[] a, int aFrom, int aTo, short[] b, int bFrom, int bTo) {
-        UnsignedArrays.checkRange(a.length, aFrom, aTo);
-        UnsignedArrays.checkRange(b.length, bFrom, bTo);
+        UArrays.checkRange(a.length, aFrom, aTo);
+        UArrays.checkRange(b.length, bFrom, bTo);
         int aLength = aTo - aFrom;
         int bLength = bTo - bFrom;
         int common = Math.min(aLength, bLength);
@@ -185,8 +225,8 @@ final class UnsignedIntrinsics {
     }
 
     static int compareUnsigned(int[] a, int aFrom, int aTo, int[] b, int bFrom, int bTo) {
-        UnsignedArrays.checkRange(a.length, aFrom, aTo);
-        UnsignedArrays.checkRange(b.length, bFrom, bTo);
+        UArrays.checkRange(a.length, aFrom, aTo);
+        UArrays.checkRange(b.length, bFrom, bTo);
         int aLength = aTo - aFrom;
         int bLength = bTo - bFrom;
         int common = Math.min(aLength, bLength);
@@ -213,8 +253,8 @@ final class UnsignedIntrinsics {
     }
 
     static int compareUnsigned(long[] a, int aFrom, int aTo, long[] b, int bFrom, int bTo) {
-        UnsignedArrays.checkRange(a.length, aFrom, aTo);
-        UnsignedArrays.checkRange(b.length, bFrom, bTo);
+        UArrays.checkRange(a.length, aFrom, aTo);
+        UArrays.checkRange(b.length, bFrom, bTo);
         int aLength = aTo - aFrom;
         int bLength = bTo - bFrom;
         int common = Math.min(aLength, bLength);
@@ -225,32 +265,5 @@ final class UnsignedIntrinsics {
             }
         }
         return aLength - bLength;
-    }
-
-    static int parseUnsignedInt(CharSequence s, int begin, int end, int radix) {
-        int i = UnsignedText.firstDigitIndex(s, begin, end, radix);
-        long result = 0L;
-        while (i < end) {
-            result = result * radix + UnsignedText.parseDigit(s, i++, radix);
-            if (result > 0xFFFF_FFFFL) {
-                throw new NumberFormatException("Value exceeds unsigned int range");
-            }
-        }
-        return (int) result;
-    }
-
-    static long parseUnsignedLong(CharSequence s, int begin, int end, int radix) {
-        int i = UnsignedText.firstDigitIndex(s, begin, end, radix);
-        long limit = UMath.div(-1L, radix);
-        int lastDigit = (int) (-1L - limit * radix);
-        long result = 0L;
-        while (i < end) {
-            int digit = UnsignedText.parseDigit(s, i++, radix);
-            if (UMath.gt(result, limit) || (result == limit && digit > lastDigit)) {
-                throw new NumberFormatException("Value exceeds unsigned long range");
-            }
-            result = result * radix + digit;
-        }
-        return result;
     }
 }

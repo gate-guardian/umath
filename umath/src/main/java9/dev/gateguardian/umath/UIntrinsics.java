@@ -8,8 +8,8 @@ import java.nio.ByteOrder;
 import java.util.Arrays;
 import org.jspecify.annotations.Nullable;
 
-/** Java 9+ array views, unsigned comparison and range parsing. */
-final class UnsignedIntrinsics {
+/** Java 9+ array views and unsigned comparison. */
+final class UIntrinsics {
     private static final VarHandle BE_U16 = MethodHandles.byteArrayViewVarHandle(short[].class, ByteOrder.BIG_ENDIAN);
     private static final VarHandle LE_U16 =
             MethodHandles.byteArrayViewVarHandle(short[].class, ByteOrder.LITTLE_ENDIAN);
@@ -17,8 +17,11 @@ final class UnsignedIntrinsics {
     private static final VarHandle LE_U32 = MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.LITTLE_ENDIAN);
     private static final VarHandle BE_U64 = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.BIG_ENDIAN);
     private static final VarHandle LE_U64 = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
+    private static final VarHandle NE_U16 =
+            MethodHandles.byteArrayViewVarHandle(short[].class, ByteOrder.nativeOrder());
+    private static final VarHandle NE_U32 = MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.nativeOrder());
 
-    private UnsignedIntrinsics() {}
+    private UIntrinsics() {}
 
     static short readU16BE(byte[] buf, int off) {
         return (short) BE_U16.get(buf, off);
@@ -68,6 +71,14 @@ final class UnsignedIntrinsics {
         LE_U64.set(buf, off, v);
     }
 
+    static void writeU16NE(byte[] buf, int off, short v) {
+        NE_U16.set(buf, off, v);
+    }
+
+    static void writeU32NE(byte[] buf, int off, int v) {
+        NE_U32.set(buf, off, v);
+    }
+
     static int compareUnsigned(byte @Nullable [] a, byte @Nullable [] b) {
         return Arrays.compareUnsigned(a, b);
     }
@@ -98,13 +109,5 @@ final class UnsignedIntrinsics {
 
     static int compareUnsigned(long[] a, int aFromIndex, int aToIndex, long[] b, int bFromIndex, int bToIndex) {
         return Arrays.compareUnsigned(a, aFromIndex, aToIndex, b, bFromIndex, bToIndex);
-    }
-
-    static int parseUnsignedInt(CharSequence s, int beginIndex, int endIndex, int radix) {
-        return Integer.parseUnsignedInt(s, beginIndex, endIndex, radix);
-    }
-
-    static long parseUnsignedLong(CharSequence s, int beginIndex, int endIndex, int radix) {
-        return Long.parseUnsignedLong(s, beginIndex, endIndex, radix);
     }
 }

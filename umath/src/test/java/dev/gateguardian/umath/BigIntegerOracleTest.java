@@ -125,7 +125,7 @@ class BigIntegerOracleTest {
     }
 
     private static BigInteger toBig(U128 v) {
-        return toBig(v.hiBits()).shiftLeft(64).add(toBig(v.loBits()));
+        return toBig(v.highBits()).shiftLeft(64).add(toBig(v.lowBits()));
     }
 
     private static U128 fromBigU128(BigInteger b) {
@@ -161,7 +161,7 @@ class BigIntegerOracleTest {
 
     private static void verifyIntegerFunctions(BigInteger n) {
         U128 value = fromBigU128(n);
-        BigInteger root = toBig(value.isqrt());
+        BigInteger root = toBig(value.sqrt());
         assertTrue(root.pow(2).compareTo(n) <= 0);
         assertTrue(root.add(BigInteger.ONE).pow(2).compareTo(n) > 0);
         if (n.signum() == 0) {
@@ -169,27 +169,27 @@ class BigIntegerOracleTest {
         }
         int log2 = n.bitLength() - 1;
         int log10 = n.toString().length() - 1;
-        assertEquals(log2, value.ilog2());
-        assertEquals(log10, value.ilog10());
+        assertEquals(log2, value.log2());
+        assertEquals(log10, value.log10());
         if (n.bitLength() <= 64) {
-            assertEquals(root.longValue(), UMath.isqrt(n.longValue()));
-            assertEquals(log2, UMath.ilog2(n.longValue()));
-            assertEquals(log10, UMath.ilog10(n.longValue()));
+            assertEquals(root.longValue(), UMath.sqrt(n.longValue()));
+            assertEquals(log2, UMath.log2(n.longValue()));
+            assertEquals(log10, UMath.log10(n.longValue()));
         }
         if (n.bitLength() <= 32) {
-            assertEquals(root.intValue(), UMath.isqrt(n.intValue()));
-            assertEquals(log2, UMath.ilog2(n.intValue()));
-            assertEquals(log10, UMath.ilog10(n.intValue()));
+            assertEquals(root.intValue(), UMath.sqrt(n.intValue()));
+            assertEquals(log2, UMath.log2(n.intValue()));
+            assertEquals(log10, UMath.log10(n.intValue()));
         }
         if (n.bitLength() <= 16) {
-            assertEquals(root.shortValue(), UMath.isqrt(n.shortValue()));
-            assertEquals(log2, UMath.ilog2(n.shortValue()));
-            assertEquals(log10, UMath.ilog10(n.shortValue()));
+            assertEquals(root.shortValue(), UMath.sqrt(n.shortValue()));
+            assertEquals(log2, UMath.log2(n.shortValue()));
+            assertEquals(log10, UMath.log10(n.shortValue()));
         }
         if (n.bitLength() <= 8) {
-            assertEquals(root.byteValue(), UMath.isqrt(n.byteValue()));
-            assertEquals(log2, UMath.ilog2(n.byteValue()));
-            assertEquals(log10, UMath.ilog10(n.byteValue()));
+            assertEquals(root.byteValue(), UMath.sqrt(n.byteValue()));
+            assertEquals(log2, UMath.log2(n.byteValue()));
+            assertEquals(log10, UMath.log10(n.byteValue()));
         }
     }
 
@@ -212,31 +212,31 @@ class BigIntegerOracleTest {
         BigInteger shifted = ba.add(BigInteger.valueOf(b));
         assertEquals(
                 U8.fromBits(shifted.max(BigInteger.ZERO).min(MAX_U8).byteValue()),
-                U8.fromBits(a).saturatingAddSigned(b));
+                U8.fromBits(a).offsetSaturated(b));
         assertEquals(
                 shifted.signum() < 0 || shifted.bitLength() > 8
                         ? Optional.empty()
                         : Optional.of(U8.fromBits(shifted.byteValue())),
-                U8.fromBits(a).tryAddSigned(b));
+                U8.fromBits(a).tryOffset(b));
         assertEquals(
                 diff.intValue(), U8.fromBits(a).trySignedDiff(U8.fromBits(b)).getAsInt());
 
-        assertEquals(sum.mod(MOD_U8).byteValue(), UMath.wrappingAdd(a, b));
-        assertEquals(diff.mod(MOD_U8).byteValue(), UMath.wrappingSub(a, b));
-        assertEquals(prod.mod(MOD_U8).byteValue(), UMath.wrappingMul(a, b));
+        assertEquals(sum.mod(MOD_U8).byteValue(), UMath.add(a, b));
+        assertEquals(diff.mod(MOD_U8).byteValue(), UMath.sub(a, b));
+        assertEquals(prod.mod(MOD_U8).byteValue(), UMath.mul(a, b));
 
-        assertEquals(sum.min(MAX_U8).byteValue(), UMath.saturatingAdd(a, b));
-        assertEquals(diff.max(BigInteger.ZERO).byteValue(), UMath.saturatingSub(a, b));
-        assertEquals(prod.min(MAX_U8).byteValue(), UMath.saturatingMul(a, b));
+        assertEquals(sum.min(MAX_U8).byteValue(), UMath.addSaturated(a, b));
+        assertEquals(diff.max(BigInteger.ZERO).byteValue(), UMath.subSaturated(a, b));
+        assertEquals(prod.min(MAX_U8).byteValue(), UMath.mulSaturated(a, b));
 
         assertEquals(sum.compareTo(MAX_U8) > 0 ? -1 : sum.intValue(), UMath.checkedAdd(a, b));
         assertEquals(diff.signum() < 0 ? -1 : diff.intValue(), UMath.checkedSub(a, b));
         assertEquals(prod.compareTo(MAX_U8) > 0 ? -1 : prod.intValue(), UMath.checkedMul(a, b));
 
-        assertEquals(sum.compareTo(MAX_U8) > 0, UMath.willAddOverflow(a, b));
-        assertEquals(diff.signum() < 0, UMath.willSubUnderflow(a, b));
-        assertEquals(prod.compareTo(MAX_U8) > 0, UMath.willMulOverflow(a, b));
-        assertEquals(prod.shortValue(), UMath.wideningMul(a, b));
+        assertEquals(sum.compareTo(MAX_U8) > 0, UMath.addOverflows(a, b));
+        assertEquals(diff.signum() < 0, UMath.subUnderflows(a, b));
+        assertEquals(prod.compareTo(MAX_U8) > 0, UMath.mulOverflows(a, b));
+        assertEquals(prod.shortValue(), UMath.mulFull(a, b));
 
         assertEquals(ba.compareTo(bb), Integer.signum(UMath.compare(a, b)));
         assertEquals(ba.compareTo(bb) < 0, UMath.lt(a, b));
@@ -254,7 +254,7 @@ class BigIntegerOracleTest {
             assertEquals(qr[0].byteValue(), UMath.div(a, b));
             assertEquals(qr[1].byteValue(), UMath.rem(a, b));
             BigInteger ceil = qr[1].signum() == 0 ? qr[0] : qr[0].add(BigInteger.ONE);
-            assertEquals(ceil.byteValue(), UMath.divCeil(a, b));
+            assertEquals(ceil.byteValue(), UMath.ceilDiv(a, b));
         }
     }
 
@@ -281,27 +281,27 @@ class BigIntegerOracleTest {
         BigInteger shifted = ba.add(BigInteger.valueOf(b));
         assertEquals(
                 U16.fromBits(shifted.max(BigInteger.ZERO).min(MAX_U16).shortValue()),
-                U16.fromBits(a).saturatingAddSigned(b));
+                U16.fromBits(a).offsetSaturated(b));
         assertEquals(
                 shifted.signum() < 0 || shifted.bitLength() > 16
                         ? Optional.empty()
                         : Optional.of(U16.fromBits(shifted.shortValue())),
-                U16.fromBits(a).tryAddSigned(b));
+                U16.fromBits(a).tryOffset(b));
         assertEquals(
                 diff.intValue(), U16.fromBits(a).trySignedDiff(U16.fromBits(b)).getAsInt());
 
-        assertEquals(sum.mod(MOD_U16).shortValue(), UMath.wrappingAdd(a, b));
-        assertEquals(diff.mod(MOD_U16).shortValue(), UMath.wrappingSub(a, b));
-        assertEquals(prod.mod(MOD_U16).shortValue(), UMath.wrappingMul(a, b));
+        assertEquals(sum.mod(MOD_U16).shortValue(), UMath.add(a, b));
+        assertEquals(diff.mod(MOD_U16).shortValue(), UMath.sub(a, b));
+        assertEquals(prod.mod(MOD_U16).shortValue(), UMath.mul(a, b));
 
-        assertEquals(sum.min(MAX_U16).shortValue(), UMath.saturatingAdd(a, b));
-        assertEquals(diff.max(BigInteger.ZERO).shortValue(), UMath.saturatingSub(a, b));
-        assertEquals(prod.min(MAX_U16).shortValue(), UMath.saturatingMul(a, b));
+        assertEquals(sum.min(MAX_U16).shortValue(), UMath.addSaturated(a, b));
+        assertEquals(diff.max(BigInteger.ZERO).shortValue(), UMath.subSaturated(a, b));
+        assertEquals(prod.min(MAX_U16).shortValue(), UMath.mulSaturated(a, b));
 
         assertEquals(sum.compareTo(MAX_U16) > 0 ? -1 : sum.intValue(), UMath.checkedAdd(a, b));
         assertEquals(diff.signum() < 0 ? -1 : diff.intValue(), UMath.checkedSub(a, b));
         assertEquals(prod.compareTo(MAX_U16) > 0 ? -1 : prod.intValue(), UMath.checkedMul(a, b));
-        assertEquals(prod.intValue(), UMath.wideningMul(a, b));
+        assertEquals(prod.intValue(), UMath.mulFull(a, b));
 
         assertEquals(ba.compareTo(bb), Integer.signum(UMath.compare(a, b)));
         assertEquals(diff.abs().shortValue(), UMath.absDiff(a, b));
@@ -313,7 +313,7 @@ class BigIntegerOracleTest {
             assertEquals(qr[0].shortValue(), UMath.div(a, b));
             assertEquals(qr[1].shortValue(), UMath.rem(a, b));
             BigInteger ceil = qr[1].signum() == 0 ? qr[0] : qr[0].add(BigInteger.ONE);
-            assertEquals(ceil.shortValue(), UMath.divCeil(a, b));
+            assertEquals(ceil.shortValue(), UMath.ceilDiv(a, b));
         }
     }
 
@@ -340,28 +340,28 @@ class BigIntegerOracleTest {
         BigInteger shifted = ba.add(BigInteger.valueOf(b));
         assertEquals(
                 U32.fromBits(shifted.max(BigInteger.ZERO).min(MAX_U32).intValue()),
-                U32.fromBits(a).saturatingAddSigned(b));
+                U32.fromBits(a).offsetSaturated(b));
         assertEquals(
                 shifted.signum() < 0 || shifted.bitLength() > 32
                         ? Optional.empty()
                         : Optional.of(U32.fromBits(shifted.intValue())),
-                U32.fromBits(a).tryAddSigned(b));
+                U32.fromBits(a).tryOffset(b));
         assertEquals(
                 diff.bitLength() < 32 ? OptionalInt.of(diff.intValue()) : OptionalInt.empty(),
                 U32.fromBits(a).trySignedDiff(U32.fromBits(b)));
 
-        assertEquals(sum.mod(MOD_U32).intValue(), UMath.wrappingAdd(a, b));
-        assertEquals(diff.mod(MOD_U32).intValue(), UMath.wrappingSub(a, b));
-        assertEquals(prod.mod(MOD_U32).intValue(), UMath.wrappingMul(a, b));
+        assertEquals(sum.mod(MOD_U32).intValue(), UMath.add(a, b));
+        assertEquals(diff.mod(MOD_U32).intValue(), UMath.sub(a, b));
+        assertEquals(prod.mod(MOD_U32).intValue(), UMath.mul(a, b));
 
-        assertEquals(sum.min(MAX_U32).intValue(), UMath.saturatingAdd(a, b));
-        assertEquals(diff.max(BigInteger.ZERO).intValue(), UMath.saturatingSub(a, b));
-        assertEquals(prod.min(MAX_U32).intValue(), UMath.saturatingMul(a, b));
+        assertEquals(sum.min(MAX_U32).intValue(), UMath.addSaturated(a, b));
+        assertEquals(diff.max(BigInteger.ZERO).intValue(), UMath.subSaturated(a, b));
+        assertEquals(prod.min(MAX_U32).intValue(), UMath.mulSaturated(a, b));
 
         assertEquals(sum.compareTo(MAX_U32) > 0 ? -1L : sum.longValue(), UMath.checkedAdd(a, b));
         assertEquals(diff.signum() < 0 ? -1L : diff.longValue(), UMath.checkedSub(a, b));
         assertEquals(prod.compareTo(MAX_U32) > 0 ? -1L : prod.longValue(), UMath.checkedMul(a, b));
-        assertEquals(prod.longValue(), UMath.wideningMul(a, b));
+        assertEquals(prod.longValue(), UMath.mulFull(a, b));
         assertEquals(prod.shiftRight(32).intValue(), UMath.mulHigh(a, b));
 
         assertEquals(ba.compareTo(bb), Integer.signum(UMath.compare(a, b)));
@@ -374,7 +374,7 @@ class BigIntegerOracleTest {
             assertEquals(qr[0].intValue(), UMath.div(a, b));
             assertEquals(qr[1].intValue(), UMath.rem(a, b));
             BigInteger ceil = qr[1].signum() == 0 ? qr[0] : qr[0].add(BigInteger.ONE);
-            assertEquals(ceil.intValue(), UMath.divCeil(a, b));
+            assertEquals(ceil.intValue(), UMath.ceilDiv(a, b));
         }
     }
 
@@ -391,7 +391,7 @@ class BigIntegerOracleTest {
             long a = rng.nextLong();
             long b = rng.nextLong();
             verifyU64Pair(a, b);
-            int len = UMath.writeAscii(buf, 2, a);
+            int len = UMath.writeDecAscii(buf, 2, a);
             String formatted = new String(buf, 2, len, StandardCharsets.US_ASCII);
             assertEquals(toBig(a).toString(), formatted);
             assertEquals(len, UMath.decimalLength(a));
@@ -409,29 +409,29 @@ class BigIntegerOracleTest {
         BigInteger shifted = ba.add(BigInteger.valueOf(b));
         assertEquals(
                 U64.fromBits(shifted.max(BigInteger.ZERO).min(MAX_U64).longValue()),
-                U64.fromBits(a).saturatingAddSigned(b));
+                U64.fromBits(a).offsetSaturated(b));
         assertEquals(
                 shifted.signum() < 0 || shifted.bitLength() > 64
                         ? Optional.empty()
                         : Optional.of(U64.fromBits(shifted.longValue())),
-                U64.fromBits(a).tryAddSigned(b));
+                U64.fromBits(a).tryOffset(b));
         assertEquals(
                 diff.bitLength() < 64 ? OptionalLong.of(diff.longValue()) : OptionalLong.empty(),
                 U64.fromBits(a).trySignedDiff(U64.fromBits(b)));
 
-        assertEquals(sum.mod(MOD_U64).longValue(), UMath.wrappingAdd(a, b));
-        assertEquals(diff.mod(MOD_U64).longValue(), UMath.wrappingSub(a, b));
-        assertEquals(prod.mod(MOD_U64).longValue(), UMath.wrappingMul(a, b));
+        assertEquals(sum.mod(MOD_U64).longValue(), UMath.add(a, b));
+        assertEquals(diff.mod(MOD_U64).longValue(), UMath.sub(a, b));
+        assertEquals(prod.mod(MOD_U64).longValue(), UMath.mul(a, b));
 
-        assertEquals(sum.min(MAX_U64).longValue(), UMath.saturatingAdd(a, b));
-        assertEquals(diff.max(BigInteger.ZERO).longValue(), UMath.saturatingSub(a, b));
-        assertEquals(prod.min(MAX_U64).longValue(), UMath.saturatingMul(a, b));
+        assertEquals(sum.min(MAX_U64).longValue(), UMath.addSaturated(a, b));
+        assertEquals(diff.max(BigInteger.ZERO).longValue(), UMath.subSaturated(a, b));
+        assertEquals(prod.min(MAX_U64).longValue(), UMath.mulSaturated(a, b));
 
-        assertEquals(sum.compareTo(MAX_U64) > 0, UMath.willAddOverflow(a, b));
-        assertEquals(diff.signum() < 0, UMath.willSubUnderflow(a, b));
-        assertEquals(prod.compareTo(MAX_U64) > 0, UMath.willMulOverflow(a, b));
+        assertEquals(sum.compareTo(MAX_U64) > 0, UMath.addOverflows(a, b));
+        assertEquals(diff.signum() < 0, UMath.subUnderflows(a, b));
+        assertEquals(prod.compareTo(MAX_U64) > 0, UMath.mulOverflows(a, b));
         assertEquals(prod.shiftRight(64).longValue(), UMath.mulHigh(a, b));
-        assertEquals(fromBigU128(prod), UMath.wideningMul(a, b));
+        assertEquals(fromBigU128(prod), UMath.mulFull(a, b));
 
         assertEquals(ba.compareTo(bb), Integer.signum(UMath.compare(a, b)));
         assertEquals(diff.abs().longValue(), UMath.absDiff(a, b));
@@ -443,7 +443,7 @@ class BigIntegerOracleTest {
             assertEquals(qr[0].longValue(), UMath.div(a, b));
             assertEquals(qr[1].longValue(), UMath.rem(a, b));
             BigInteger ceil = qr[1].signum() == 0 ? qr[0] : qr[0].add(BigInteger.ONE);
-            assertEquals(ceil.longValue(), UMath.divCeil(a, b));
+            assertEquals(ceil.longValue(), UMath.ceilDiv(a, b));
         }
     }
 
@@ -471,7 +471,7 @@ class BigIntegerOracleTest {
                 String dec = a.toString();
                 assertEquals(ba.toString(), dec);
                 assertEquals(a, U128.parse(dec));
-                int written = a.writeAscii(buf, 4);
+                int written = a.writeDecAscii(buf, 4);
                 assertEquals(dec, new String(buf, 4, written, StandardCharsets.US_ASCII));
                 int radix = 2 + rng.nextInt(35);
                 String rs = a.toString(radix);
@@ -491,7 +491,7 @@ class BigIntegerOracleTest {
             case 2:
                 return U128.fromBits(rng.nextLong() | Long.MIN_VALUE, rng.nextLong());
             case 3:
-                long high = dividend.hiBits() >>> (1 + rng.nextInt(4));
+                long high = dividend.highBits() >>> (1 + rng.nextInt(4));
                 return U128.fromBits(high, rng.nextLong() | 1L);
             default:
                 return U128.fromBits(rng.nextLong(), rng.nextLong());
@@ -505,13 +505,13 @@ class BigIntegerOracleTest {
         BigInteger diff = ba.subtract(bb);
         BigInteger prod = ba.multiply(bb);
 
-        long delta = b.loBits();
+        long delta = b.lowBits();
         BigInteger shifted = ba.add(BigInteger.valueOf(delta));
-        assertEquals(fromBigU128(shifted.max(BigInteger.ZERO).min(MAX_U128)), a.saturatingAddSigned(delta));
+        assertEquals(fromBigU128(shifted.max(BigInteger.ZERO).min(MAX_U128)), a.offsetSaturated(delta));
         if (shifted.signum() < 0 || shifted.bitLength() > 128) {
-            assertFalse(a.tryAddSigned(delta).isPresent());
+            assertFalse(a.tryOffset(delta).isPresent());
         } else {
-            U128 result = a.tryAddSigned(delta).get();
+            U128 result = a.tryOffset(delta).get();
             assertEquals(fromBigU128(shifted), result);
             // Two independent random U128 values almost never have a difference that fits in a long.
             assertEquals(delta, result.trySignedDiff(a).getAsLong());
@@ -519,30 +519,30 @@ class BigIntegerOracleTest {
         assertEquals(
                 diff.bitLength() < 64 ? OptionalLong.of(diff.longValue()) : OptionalLong.empty(), a.trySignedDiff(b));
 
-        assertEquals(fromBigU128(sum), a.wrappingAdd(b));
-        assertEquals(fromBigU128(diff), a.wrappingSub(b));
-        assertEquals(fromBigU128(prod), a.wrappingMul(b));
+        assertEquals(fromBigU128(sum), a.add(b));
+        assertEquals(fromBigU128(diff), a.sub(b));
+        assertEquals(fromBigU128(prod), a.mul(b));
 
-        assertEquals(fromBigU128(sum.min(MAX_U128)), a.saturatingAdd(b));
-        assertEquals(fromBigU128(diff.max(BigInteger.ZERO)), a.saturatingSub(b));
-        assertEquals(fromBigU128(prod.min(MAX_U128)), a.saturatingMul(b));
+        assertEquals(fromBigU128(sum.min(MAX_U128)), a.addSaturated(b));
+        assertEquals(fromBigU128(diff.max(BigInteger.ZERO)), a.subSaturated(b));
+        assertEquals(fromBigU128(prod.min(MAX_U128)), a.mulSaturated(b));
 
         if (sum.compareTo(MAX_U128) > 0) {
             assertFalse(a.tryAdd(b).isPresent());
         } else {
-            assertEquals(fromBigU128(sum), a.strictAdd(b));
+            assertEquals(fromBigU128(sum), a.addExact(b));
             assertEquals(fromBigU128(sum), a.tryAdd(b).get());
         }
         if (diff.signum() < 0) {
             assertFalse(a.trySub(b).isPresent());
         } else {
-            assertEquals(fromBigU128(diff), a.strictSub(b));
+            assertEquals(fromBigU128(diff), a.subExact(b));
             assertEquals(fromBigU128(diff), a.trySub(b).get());
         }
         if (prod.compareTo(MAX_U128) > 0) {
             assertFalse(a.tryMul(b).isPresent());
         } else {
-            assertEquals(fromBigU128(prod), a.strictMul(b));
+            assertEquals(fromBigU128(prod), a.mulExact(b));
             assertEquals(fromBigU128(prod), a.tryMul(b).get());
         }
 
@@ -556,15 +556,15 @@ class BigIntegerOracleTest {
             assertEquals(fromBigU128(qr[0]), a.div(b));
             assertEquals(fromBigU128(qr[1]), a.rem(b));
             BigInteger ceil = qr[1].signum() == 0 ? qr[0] : qr[0].add(BigInteger.ONE);
-            assertEquals(fromBigU128(ceil), a.divCeil(b));
-            if (b.hiBits() == 0L) {
-                assertEquals(fromBigU128(qr[0]), a.div(b.lo()));
-                assertEquals(qr[1].longValue(), a.rem(b.lo()).bits());
+            assertEquals(fromBigU128(ceil), a.ceilDiv(b));
+            if (b.highBits() == 0L) {
+                assertEquals(fromBigU128(qr[0]), a.div(b.low()));
+                assertEquals(qr[1].longValue(), a.rem(b.low()).bits());
             }
         } else {
             assertThrows(ArithmeticException.class, () -> a.div(b));
             assertThrows(ArithmeticException.class, () -> a.rem(b));
-            assertThrows(ArithmeticException.class, () -> a.divCeil(b));
+            assertThrows(ArithmeticException.class, () -> a.ceilDiv(b));
         }
     }
 
@@ -582,7 +582,7 @@ class BigIntegerOracleTest {
                     s >= 0 && s < 128, a.tryShl(s).isPresent() && a.tryShr(s).isPresent());
             assertEquals(fromBigU128(ba.shiftLeft(sm).or(ba.shiftRight(128 - sm))), a.rotateLeft(s));
             assertEquals(fromBigU128(ba.shiftRight(sm).or(ba.shiftLeft(128 - sm))), a.rotateRight(s));
-            assertEquals(ba.bitCount(), a.countOnes());
+            assertEquals(ba.bitCount(), a.bitCount());
         }
     }
 
@@ -597,10 +597,10 @@ class BigIntegerOracleTest {
                 assertEquals(digits.length(), value.decimalLength());
                 byte[] dst = new byte[digits.length() + 1];
                 dst[0] = '!';
-                assertEquals(digits.length(), value.writeAscii(dst, 1));
+                assertEquals(digits.length(), value.writeDecAscii(dst, 1));
                 assertEquals("!" + digits, new String(dst, StandardCharsets.US_ASCII));
                 byte[] original = dst.clone();
-                assertThrows(IndexOutOfBoundsException.class, () -> value.writeAscii(dst, 2));
+                assertThrows(IndexOutOfBoundsException.class, () -> value.writeDecAscii(dst, 2));
                 assertArrayEquals(original, dst);
             }
         }
@@ -632,5 +632,97 @@ class BigIntegerOracleTest {
             assertThrows(NumberFormatException.class, () -> U128.parse(maxU128 + "0", r));
             assertThrows(NumberFormatException.class, () -> U128.parse("1+" + maxU128, r));
         }
+    }
+
+    @Test
+    void u128DecimalAndWriteDecAsciiPowerBoundaries() {
+        for (int e = 0; e <= 127; e++) {
+            BigInteger p = BigInteger.ONE.shiftLeft(e);
+            for (int delta = -1; delta <= 1; delta++) {
+                BigInteger n = p.add(BigInteger.valueOf(delta));
+                if (n.signum() >= 0 && n.compareTo(MAX_U128) <= 0) {
+                    verifyU128Decimal(n);
+                }
+            }
+        }
+        BigInteger e19Shifted = BigInteger.TEN.pow(19).shiftLeft(64);
+        verifyU128Decimal(e19Shifted.subtract(BigInteger.ONE));
+        verifyU128Decimal(e19Shifted);
+        verifyU128Decimal(e19Shifted.add(BigInteger.ONE));
+        BigInteger e38 = BigInteger.TEN.pow(38);
+        for (int k = 1; k <= 3; k++) {
+            BigInteger threshold = e38.multiply(BigInteger.valueOf(k));
+            verifyU128Decimal(threshold.subtract(BigInteger.ONE));
+            verifyU128Decimal(threshold);
+            verifyU128Decimal(threshold.add(BigInteger.ONE));
+        }
+        verifyU128Decimal(MAX_U128);
+    }
+
+    private static void verifyU128Decimal(BigInteger expected) {
+        U128 value = fromBigU128(expected);
+        String digits = expected.toString();
+        assertEquals(digits.length(), value.decimalLength());
+        assertEquals(digits, value.toString());
+        byte[] dst = new byte[digits.length() + 2];
+        dst[0] = '[';
+        dst[dst.length - 1] = ']';
+        assertEquals(digits.length(), value.writeDecAscii(dst, 1));
+        assertEquals("[" + digits + "]", new String(dst, StandardCharsets.US_ASCII));
+    }
+
+    @Test
+    void u128ReciprocalDivisionRadixAndSqrtBoundaries() {
+        U128[] dividends = {
+            U128.MAX,
+            U128.fromBits(0x8AC7_2304_89E8_0000L, 0L),
+            U128.fromBits(Long.MIN_VALUE, -1L),
+            U128.fromBits(0xFFFF_FFFF_0000_0000L, 0x1234_5678_9ABC_DEF0L)
+        };
+        for (int i = 0; i < 256; i++) {
+            U64 d = U64.fromBits(((long) (256 + i)) << 55);
+            U128 d128 = U128.fromBits(0L, d.bits());
+            BigInteger bd = toBig(d.bits());
+            for (U128 a : dividends) {
+                BigInteger ba = toBig(a);
+                BigInteger[] qr = ba.divideAndRemainder(bd);
+                assertEquals(fromBigU128(qr[0]), a.div(d));
+                assertEquals(fromBigU128(qr[0]), a.div(d128));
+                assertEquals(fromBigU128(qr[1]), a.rem(d128));
+                BigInteger ceil = qr[1].signum() == 0 ? qr[0] : qr[0].add(BigInteger.ONE);
+                assertEquals(fromBigU128(ceil), a.ceilDiv(d128));
+            }
+        }
+        for (U64 d : new U64[] {U64.fromBits(Long.MIN_VALUE), U64.MAX}) {
+            U128 d128 = U128.fromBits(0L, d.bits());
+            BigInteger bd = toBig(d.bits());
+            for (U128 a : dividends) {
+                BigInteger ba = toBig(a);
+                BigInteger[] qr = ba.divideAndRemainder(bd);
+                assertEquals(fromBigU128(qr[0]), a.div(d));
+                assertEquals(fromBigU128(qr[1]), a.rem(d128));
+                BigInteger ceil = qr[1].signum() == 0 ? qr[0] : qr[0].add(BigInteger.ONE);
+                assertEquals(fromBigU128(ceil), a.ceilDiv(d128));
+            }
+        }
+        U128[] radixValues = {
+            U128.ZERO,
+            U128.ONE,
+            U128.fromBits(0L, -1L),
+            U128.fromBits(1L, 0L),
+            U128.fromBits(0x8AC7_2304_89E8_0000L, 123456789L),
+            U128.MAX
+        };
+        for (int radix = Character.MIN_RADIX; radix <= Character.MAX_RADIX; radix++) {
+            for (U128 v : radixValues) {
+                assertEquals(toBig(v).toString(radix), v.toString(radix));
+            }
+        }
+
+        verifyIntegerFunctions(MAX_U64.subtract(BigInteger.ONE).shiftLeft(64));
+        BigInteger maxU64Squared = MAX_U64.multiply(MAX_U64);
+        verifyIntegerFunctions(maxU64Squared.subtract(BigInteger.ONE));
+        verifyIntegerFunctions(maxU64Squared);
+        verifyIntegerFunctions(MAX_U128);
     }
 }

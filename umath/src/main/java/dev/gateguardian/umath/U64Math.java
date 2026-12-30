@@ -2,11 +2,11 @@
 
 package dev.gateguardian.umath;
 
-/** Primitive arithmetic for Java 8 through 17, including JDKs that divide via BigInteger. */
-final class UnsignedLongMath {
-    private UnsignedLongMath() {}
+/** Java 8 baseline for unsigned 64-bit arithmetic using only primitive operations. */
+final class U64Math {
+    private U64Math() {}
 
-    static long multiplyHigh(long x, long y) {
+    static long mulHigh(long x, long y) {
         long xLow = x & 0xFFFF_FFFFL;
         long xHigh = x >>> 32;
         long yLow = y & 0xFFFF_FFFFL;
@@ -16,7 +16,7 @@ final class UnsignedLongMath {
         return xHigh * yHigh + (cross >>> 32) + (middle >>> 32);
     }
 
-    static long divide(long dividend, long divisor) {
+    static long div(long dividend, long divisor) {
         if (divisor < 0L) {
             return Long.compareUnsigned(dividend, divisor) < 0 ? 0L : 1L;
         }
@@ -29,7 +29,7 @@ final class UnsignedLongMath {
         return Long.compareUnsigned(remainder, divisor) < 0 ? even : even + 1L;
     }
 
-    static long remainder(long dividend, long divisor) {
-        return dividend - divide(dividend, divisor) * divisor;
+    static long rem(long dividend, long divisor) {
+        return dividend - div(dividend, divisor) * divisor;
     }
 }

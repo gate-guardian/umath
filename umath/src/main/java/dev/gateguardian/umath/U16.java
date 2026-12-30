@@ -2,7 +2,6 @@
 
 package dev.gateguardian.umath;
 
-import dev.gateguardian.umath.annotation.Unsigned;
 import java.nio.ByteBuffer;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -66,7 +65,7 @@ public final class U16 implements Comparable<U16> {
     }
 
     /** Clamps {@code value} into {@code [0, 65535]} and returns the resulting {@code U16}. */
-    public static U16 saturatingOf(long value) {
+    public static U16 ofSaturated(long value) {
         if (value <= 0L) {
             return ZERO;
         }
@@ -203,78 +202,78 @@ public final class U16 implements Comparable<U16> {
     }
 
     /** Returns {@code (this + other) mod 2^16}. */
-    public U16 wrappingAdd(U16 other) {
-        return fromBits(UMath.wrappingAdd(bits, other.bits));
+    public U16 add(U16 other) {
+        return fromBits(UMath.add(bits, other.bits));
     }
 
     /** Returns {@code (this - other) mod 2^16}. */
-    public U16 wrappingSub(U16 other) {
-        return fromBits(UMath.wrappingSub(bits, other.bits));
+    public U16 sub(U16 other) {
+        return fromBits(UMath.sub(bits, other.bits));
     }
 
     /** Returns {@code (this * other) mod 2^16}. */
-    public U16 wrappingMul(U16 other) {
-        return fromBits(UMath.wrappingMul(bits, other.bits));
+    public U16 mul(U16 other) {
+        return fromBits(UMath.mul(bits, other.bits));
     }
 
     /** Returns {@code min(this + other, 65535)}. */
-    public U16 saturatingAdd(U16 other) {
-        return fromBits(UMath.saturatingAdd(bits, other.bits));
+    public U16 addSaturated(U16 other) {
+        return fromBits(UMath.addSaturated(bits, other.bits));
     }
 
     /** Adds a signed offset, clamping the result to {@code [ZERO, MAX]}. */
-    public U16 saturatingAddSigned(int delta) {
-        return fromBits(UMath.saturatingAddSigned(bits, delta));
+    public U16 offsetSaturated(int delta) {
+        return fromBits(UMath.offsetSaturated(bits, delta));
     }
 
     /** Returns {@code max(this - other, 0)}. */
-    public U16 saturatingSub(U16 other) {
-        return fromBits(UMath.saturatingSub(bits, other.bits));
+    public U16 subSaturated(U16 other) {
+        return fromBits(UMath.subSaturated(bits, other.bits));
     }
 
     /** Returns {@code min(this * other, 65535)}. */
-    public U16 saturatingMul(U16 other) {
-        return fromBits(UMath.saturatingMul(bits, other.bits));
+    public U16 mulSaturated(U16 other) {
+        return fromBits(UMath.mulSaturated(bits, other.bits));
     }
 
     /** Returns {@code this + other}, throwing {@link ArithmeticException} on overflow. */
-    public U16 strictAdd(U16 other) {
-        return fromBits(UMath.strictAdd(bits, other.bits));
+    public U16 addExact(U16 other) {
+        return fromBits(UMath.addExact(bits, other.bits));
     }
 
     /** Returns {@code this - other}, throwing {@link ArithmeticException} on underflow. */
-    public U16 strictSub(U16 other) {
-        return fromBits(UMath.strictSub(bits, other.bits));
+    public U16 subExact(U16 other) {
+        return fromBits(UMath.subExact(bits, other.bits));
     }
 
     /** Returns {@code this * other}, throwing {@link ArithmeticException} on overflow. */
-    public U16 strictMul(U16 other) {
-        return fromBits(UMath.strictMul(bits, other.bits));
+    public U16 mulExact(U16 other) {
+        return fromBits(UMath.mulExact(bits, other.bits));
     }
 
     /** Returns {@code this + other}, or empty on overflow. */
     public Optional<U16> tryAdd(U16 other) {
-        return UMath.willAddOverflow(bits, other.bits) ? Optional.empty() : Optional.of(wrappingAdd(other));
+        return UMath.addOverflows(bits, other.bits) ? Optional.empty() : Optional.of(add(other));
     }
 
     /** Adds a signed offset, or returns empty if the result is outside {@code [ZERO, MAX]}. */
-    public Optional<U16> tryAddSigned(int delta) {
+    public Optional<U16> tryOffset(int delta) {
         return tryOf(toLong() + delta);
     }
 
     /** Returns {@code this - other}, or empty on underflow. */
     public Optional<U16> trySub(U16 other) {
-        return UMath.willSubUnderflow(bits, other.bits) ? Optional.empty() : Optional.of(wrappingSub(other));
+        return UMath.subUnderflows(bits, other.bits) ? Optional.empty() : Optional.of(sub(other));
     }
 
     /** Returns {@code this * other}, or empty on overflow. */
     public Optional<U16> tryMul(U16 other) {
-        return UMath.willMulOverflow(bits, other.bits) ? Optional.empty() : Optional.of(wrappingMul(other));
+        return UMath.mulOverflows(bits, other.bits) ? Optional.empty() : Optional.of(mul(other));
     }
 
     /** Returns the full 32-bit unsigned product as {@link U32}. */
-    public U32 wideningMul(U16 other) {
-        return U32.fromBits(UMath.wideningMul(bits, other.bits));
+    public U32 mulFull(U16 other) {
+        return U32.fromBits(UMath.mulFull(bits, other.bits));
     }
 
     /** Returns {@code floor(this / other)}. */
@@ -288,8 +287,8 @@ public final class U16 implements Comparable<U16> {
     }
 
     /** Returns {@code ceil(this / other)}. */
-    public U16 divCeil(U16 other) {
-        return fromBits(UMath.divCeil(bits, other.bits));
+    public U16 ceilDiv(U16 other) {
+        return fromBits(UMath.ceilDiv(bits, other.bits));
     }
 
     /** Returns {@code floor(this / other)}, or empty if {@code other == 0}. */
@@ -318,37 +317,37 @@ public final class U16 implements Comparable<U16> {
             return Optional.empty();
         }
         U16 remainder = rem(multiple);
-        return remainder.isZero() ? Optional.of(this) : tryAdd(multiple.wrappingSub(remainder));
+        return remainder.isZero() ? Optional.of(this) : tryAdd(multiple.sub(remainder));
     }
 
     /** Returns the integer square root, rounded down. */
-    public U16 isqrt() {
-        return fromBits(UMath.isqrt(bits));
+    public U16 sqrt() {
+        return fromBits(UMath.sqrt(bits));
     }
 
     /** Returns {@code floor(log2(this))}, throwing {@link ArithmeticException} for zero. */
-    public int ilog2() {
-        return UMath.ilog2(bits);
+    public int log2() {
+        return UMath.log2(bits);
     }
 
     /** Returns {@code floor(log10(this))}, throwing {@link ArithmeticException} for zero. */
-    public int ilog10() {
-        return UMath.ilog10(bits);
+    public int log10() {
+        return UMath.log10(bits);
     }
 
     /** Returns {@code true} if this value is a power of two. */
-    public boolean isPowerOfTwo() {
-        return UMath.isPowerOfTwo(bits);
+    public boolean isPow2() {
+        return UMath.isPow2(bits);
     }
 
     /** Returns the smallest power of two {@code >= this} ({@code 0 -> 1}). */
-    public U16 nextPowerOfTwo() {
-        return fromBits(UMath.nextPowerOfTwo(bits));
+    public U16 nextPow2() {
+        return fromBits(UMath.nextPow2(bits));
     }
 
     /** Returns the smallest power of two {@code >= this}, or empty on overflow. */
-    public Optional<U16> tryNextPowerOfTwo() {
-        return toInt() > 32768 ? Optional.empty() : Optional.of(nextPowerOfTwo());
+    public Optional<U16> tryNextPow2() {
+        return toInt() > 32768 ? Optional.empty() : Optional.of(nextPow2());
     }
 
     /** Returns {@code true} if this value is {@code 0}. */
@@ -462,8 +461,8 @@ public final class U16 implements Comparable<U16> {
     }
 
     /** Returns the population count. */
-    public int countOnes() {
-        return UMath.countOnes(bits);
+    public int bitCount() {
+        return UMath.bitCount(bits);
     }
 
     /** Rotates left by {@code distance & 15} bits. */
@@ -507,13 +506,13 @@ public final class U16 implements Comparable<U16> {
     }
 
     /** Writes ASCII decimal digits to {@code dst[off..]} and returns bytes written. */
-    public int writeAscii(byte[] dst, int off) {
-        return UMath.writeAscii(dst, off, bits);
+    public int writeDecAscii(byte[] dst, int off) {
+        return UMath.writeDecAscii(dst, off, bits);
     }
 
     /** Writes 4 lowercase ASCII hexadecimal digits and returns the number of bytes written. */
-    public int writeFixedHexAscii(byte[] dst, int off) {
-        return UMath.writeFixedHexAscii(dst, off, bits);
+    public int writeHexAscii(byte[] dst, int off) {
+        return UMath.writeHexAscii(dst, off, bits);
     }
 
     @Override

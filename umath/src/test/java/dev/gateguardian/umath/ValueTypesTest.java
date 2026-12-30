@@ -2,16 +2,16 @@
 
 package dev.gateguardian.umath;
 
-import static dev.gateguardian.umath.Unsigned.u128;
-import static dev.gateguardian.umath.Unsigned.u128Bits;
-import static dev.gateguardian.umath.Unsigned.u16;
-import static dev.gateguardian.umath.Unsigned.u16Bits;
-import static dev.gateguardian.umath.Unsigned.u32;
-import static dev.gateguardian.umath.Unsigned.u32Bits;
-import static dev.gateguardian.umath.Unsigned.u64;
-import static dev.gateguardian.umath.Unsigned.u64Bits;
-import static dev.gateguardian.umath.Unsigned.u8;
-import static dev.gateguardian.umath.Unsigned.u8Bits;
+import static dev.gateguardian.umath.UInts.u128;
+import static dev.gateguardian.umath.UInts.u128Bits;
+import static dev.gateguardian.umath.UInts.u16;
+import static dev.gateguardian.umath.UInts.u16Bits;
+import static dev.gateguardian.umath.UInts.u32;
+import static dev.gateguardian.umath.UInts.u32Bits;
+import static dev.gateguardian.umath.UInts.u64;
+import static dev.gateguardian.umath.UInts.u64Bits;
+import static dev.gateguardian.umath.UInts.u8;
+import static dev.gateguardian.umath.UInts.u8Bits;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -41,7 +41,7 @@ class ValueTypesTest {
         assertEquals(U16.fromChar('\uFFFF'), U16.MAX);
         assertEquals('\u1234', u16Bits((short) 0x1234).toChar());
         assertEquals(u32Bits(-1), u32(4294967295L));
-        assertEquals(U128.fromLimbs(u64(1), u64(2)), u128Bits(1L, 2L));
+        assertEquals(U128.fromParts(u64(1), u64(2)), u128Bits(1L, 2L));
         assertEquals(U128.MAX, U128.parse("340282366920938463463374607431768211455"));
     }
 
@@ -89,12 +89,12 @@ class ValueTypesTest {
 
     @Test
     void factoriesAndParsersHandleInvalidInputs() {
-        assertEquals(U8.MAX, U8.saturatingOf(999));
-        assertEquals(U8.ZERO, U8.saturatingOf(-5));
-        assertEquals(U16.MAX, U16.saturatingOf(999999));
-        assertEquals(U32.MAX, U32.saturatingOf(Long.MAX_VALUE));
-        assertEquals(U64.ZERO, U64.saturatingOf(-1L));
-        assertEquals(U128.ZERO, U128.saturatingOf(-1L));
+        assertEquals(U8.MAX, U8.ofSaturated(999));
+        assertEquals(U8.ZERO, U8.ofSaturated(-5));
+        assertEquals(U16.MAX, U16.ofSaturated(999999));
+        assertEquals(U32.MAX, U32.ofSaturated(Long.MAX_VALUE));
+        assertEquals(U64.ZERO, U64.ofSaturated(-1L));
+        assertEquals(U128.ZERO, U128.ofSaturated(-1L));
 
         assertThrows(IllegalArgumentException.class, () -> U8.of(256));
         assertThrows(IllegalArgumentException.class, () -> U16.of(-1));
@@ -128,25 +128,25 @@ class ValueTypesTest {
 
     @Test
     void signedOffsetsKeepTheirSignAndFullRange() {
-        assertEquals(u8(255), U8.ZERO.tryAddSigned(255).get());
+        assertEquals(u8(255), U8.ZERO.tryOffset(255).get());
         assertEquals(-255, U8.ZERO.trySignedDiff(U8.MAX).getAsInt());
-        assertEquals(U8.MAX, U8.ONE.saturatingAddSigned(Integer.MAX_VALUE));
-        assertFalse(U8.ONE.tryAddSigned(Integer.MAX_VALUE).isPresent());
-        assertEquals(U16.ZERO, U16.MAX.tryAddSigned(-65535).get());
+        assertEquals(U8.MAX, U8.ONE.offsetSaturated(Integer.MAX_VALUE));
+        assertFalse(U8.ONE.tryOffset(Integer.MAX_VALUE).isPresent());
+        assertEquals(U16.ZERO, U16.MAX.tryOffset(-65535).get());
         assertEquals(65535, U16.MAX.trySignedDiff(U16.ZERO).getAsInt());
-        assertEquals(U16.ZERO, U16.MAX.saturatingAddSigned(Integer.MIN_VALUE));
-        assertFalse(U16.MAX.tryAddSigned(Integer.MIN_VALUE).isPresent());
+        assertEquals(U16.ZERO, U16.MAX.offsetSaturated(Integer.MIN_VALUE));
+        assertFalse(U16.MAX.tryOffset(Integer.MIN_VALUE).isPresent());
 
         U32 half32 = u32Bits(Integer.MIN_VALUE);
-        assertEquals(U32.ZERO, half32.tryAddSigned(Integer.MIN_VALUE).get());
+        assertEquals(U32.ZERO, half32.tryOffset(Integer.MIN_VALUE).get());
         assertEquals(Integer.MIN_VALUE, U32.ZERO.trySignedDiff(half32).getAsInt());
         assertFalse(half32.trySignedDiff(U32.ZERO).isPresent());
 
-        assertEquals(u64(76), u64(100).tryAddSigned(-24).get());
-        assertEquals(U64.ZERO, u64(10).saturatingAddSigned(-20));
+        assertEquals(u64(76), u64(100).tryOffset(-24).get());
+        assertEquals(U64.ZERO, u64(10).offsetSaturated(-20));
         assertEquals(-20L, u64(10).trySignedDiff(u64(30)).getAsLong());
         U64 half64 = u64Bits(Long.MIN_VALUE);
-        assertEquals(U64.ZERO, half64.tryAddSigned(Long.MIN_VALUE).get());
+        assertEquals(U64.ZERO, half64.tryOffset(Long.MIN_VALUE).get());
         assertEquals(Long.MIN_VALUE, U64.ZERO.trySignedDiff(half64).getAsLong());
         assertFalse(half64.trySignedDiff(U64.ZERO).isPresent());
     }
@@ -155,47 +155,47 @@ class ValueTypesTest {
     void signedOffsetsCrossTheU128LimbBoundary() {
         U128 boundary = u128Bits(1L, 0L);
         U128 below = U64.MAX.toU128();
-        assertEquals(boundary, below.saturatingAddSigned(1));
-        assertEquals(below, boundary.tryAddSigned(-1).get());
+        assertEquals(boundary, below.offsetSaturated(1));
+        assertEquals(below, boundary.tryOffset(-1).get());
         assertEquals(1L, boundary.trySignedDiff(below).getAsLong());
         assertEquals(-1L, below.trySignedDiff(boundary).getAsLong());
 
         U128 lower = u128Bits(0L, Long.MIN_VALUE);
-        assertEquals(lower, boundary.tryAddSigned(Long.MIN_VALUE).get());
+        assertEquals(lower, boundary.tryOffset(Long.MIN_VALUE).get());
         assertEquals(Long.MIN_VALUE, lower.trySignedDiff(boundary).getAsLong());
         assertFalse(boundary.trySignedDiff(lower).isPresent());
         assertFalse(U128.MAX.trySignedDiff(U128.ZERO).isPresent());
         assertFalse(U128.ZERO.trySignedDiff(U128.MAX).isPresent());
-        assertFalse(U128.MAX.tryAddSigned(1).isPresent());
-        assertEquals(U128.MAX, U128.MAX.saturatingAddSigned(1));
-        assertEquals(U128.ZERO, U128.ONE.saturatingAddSigned(Long.MIN_VALUE));
+        assertFalse(U128.MAX.tryOffset(1).isPresent());
+        assertEquals(U128.MAX, U128.MAX.offsetSaturated(1));
+        assertEquals(U128.ZERO, U128.ONE.offsetSaturated(Long.MIN_VALUE));
     }
 
     @Test
     void integerRootsAndLogsRoundDown() {
-        assertEquals(u8(15), U8.MAX.isqrt());
-        assertEquals(u16(255), U16.MAX.isqrt());
-        assertEquals(u32(4), u32(17).isqrt());
-        assertEquals(U32.MAX.toU64(), U64.MAX.isqrt());
-        assertEquals(U64.MAX.toU128(), U128.MAX.isqrt());
-        assertEquals(U128.ZERO, U128.ZERO.isqrt());
-        assertEquals(7, U8.MAX.ilog2());
-        assertEquals(4, U16.MAX.ilog10());
-        assertEquals(10, u32(1024).ilog2());
-        assertEquals(2, u32(999).ilog10());
-        assertEquals(63, U64.MAX.ilog2());
-        assertEquals(38, U128.MAX.ilog10());
+        assertEquals(u8(15), U8.MAX.sqrt());
+        assertEquals(u16(255), U16.MAX.sqrt());
+        assertEquals(u32(4), u32(17).sqrt());
+        assertEquals(U32.MAX.toU64(), U64.MAX.sqrt());
+        assertEquals(U64.MAX.toU128(), U128.MAX.sqrt());
+        assertEquals(U128.ZERO, U128.ZERO.sqrt());
+        assertEquals(7, U8.MAX.log2());
+        assertEquals(4, U16.MAX.log10());
+        assertEquals(10, u32(1024).log2());
+        assertEquals(2, u32(999).log10());
+        assertEquals(63, U64.MAX.log2());
+        assertEquals(38, U128.MAX.log10());
 
-        assertThrows(ArithmeticException.class, U8.ZERO::ilog2);
-        assertThrows(ArithmeticException.class, U8.ZERO::ilog10);
-        assertThrows(ArithmeticException.class, U16.ZERO::ilog2);
-        assertThrows(ArithmeticException.class, U16.ZERO::ilog10);
-        assertThrows(ArithmeticException.class, U32.ZERO::ilog2);
-        assertThrows(ArithmeticException.class, U32.ZERO::ilog10);
-        assertThrows(ArithmeticException.class, U64.ZERO::ilog2);
-        assertThrows(ArithmeticException.class, U64.ZERO::ilog10);
-        assertThrows(ArithmeticException.class, U128.ZERO::ilog2);
-        assertThrows(ArithmeticException.class, U128.ZERO::ilog10);
+        assertThrows(ArithmeticException.class, U8.ZERO::log2);
+        assertThrows(ArithmeticException.class, U8.ZERO::log10);
+        assertThrows(ArithmeticException.class, U16.ZERO::log2);
+        assertThrows(ArithmeticException.class, U16.ZERO::log10);
+        assertThrows(ArithmeticException.class, U32.ZERO::log2);
+        assertThrows(ArithmeticException.class, U32.ZERO::log10);
+        assertThrows(ArithmeticException.class, U64.ZERO::log2);
+        assertThrows(ArithmeticException.class, U64.ZERO::log10);
+        assertThrows(ArithmeticException.class, U128.ZERO::log2);
+        assertThrows(ArithmeticException.class, U128.ZERO::log10);
     }
 
     @Test
@@ -221,8 +221,8 @@ class ValueTypesTest {
         assertEquals(U8.ONE, U8.MAX.tryShr(7).get());
         assertFalse(U8.ONE.tryShl(-1).isPresent());
         assertFalse(U8.ONE.tryShr(U8.BITS).isPresent());
-        assertEquals(u16(32768), u16(32767).tryNextPowerOfTwo().get());
-        assertFalse(U16.MAX.tryNextPowerOfTwo().isPresent());
+        assertEquals(u16(32768), u16(32767).tryNextPow2().get());
+        assertFalse(U16.MAX.tryNextPow2().isPresent());
     }
 
     @Test
@@ -280,10 +280,10 @@ class ValueTypesTest {
 
         assertEquals(val, val.reverseBytes().reverseBytes());
         assertEquals(val, val.reverseBits().reverseBits());
-        assertTrue(U128.ONE.shl(127).isPowerOfTwo());
-        assertEquals(u128Bits(Long.MIN_VALUE, 0L), u128Bits(Long.MIN_VALUE, 0L).nextPowerOfTwo());
-        assertFalse(u128Bits(Long.MIN_VALUE, 1L).tryNextPowerOfTwo().isPresent());
-        assertEquals(u64Bits(1L).toU128(), U128.ZERO.nextPowerOfTwo());
+        assertTrue(U128.ONE.shl(127).isPow2());
+        assertEquals(u128Bits(Long.MIN_VALUE, 0L), u128Bits(Long.MIN_VALUE, 0L).nextPow2());
+        assertFalse(u128Bits(Long.MIN_VALUE, 1L).tryNextPow2().isPresent());
+        assertEquals(u64Bits(1L).toU128(), U128.ZERO.nextPow2());
     }
 
     @Test
@@ -293,24 +293,24 @@ class ValueTypesTest {
             U8 value = u8(i);
             String decimal = Integer.toString(i);
             assertEquals(decimal.length(), value.decimalLength());
-            assertEquals(decimal.length(), value.writeAscii(dst, 1));
+            assertEquals(decimal.length(), value.writeDecAscii(dst, 1));
             assertEquals(decimal, new String(dst, 1, decimal.length(), StandardCharsets.US_ASCII));
             assertEquals(String.format(Locale.ROOT, "%02x", i), value.toFixedHex());
         }
         assertEquals(5, U16.MAX.decimalLength());
         assertEquals(10, U32.MAX.decimalLength());
         assertEquals(20, U64.MAX.decimalLength());
-        assertEquals(2, U8.of(15).writeFixedHexAscii(dst, 0));
-        assertEquals(4, U16.MAX.writeFixedHexAscii(dst, 2));
-        assertEquals(8, U32.ONE.writeFixedHexAscii(dst, 6));
-        assertEquals(16, U64.MAX.writeFixedHexAscii(dst, 14));
+        assertEquals(2, U8.of(15).writeHexAscii(dst, 0));
+        assertEquals(4, U16.MAX.writeHexAscii(dst, 2));
+        assertEquals(8, U32.ONE.writeHexAscii(dst, 6));
+        assertEquals(16, U64.MAX.writeHexAscii(dst, 14));
         assertEquals("0fffff00000001ffffffffffffffff", new String(dst, 0, 30, StandardCharsets.US_ASCII));
 
         U128 value = u128Bits(0x0123_4567_89ab_cdefL, 0xfedc_ba98_7654_3210L);
-        assertEquals(32, value.writeFixedHexAscii(dst, 1));
+        assertEquals(32, value.writeHexAscii(dst, 1));
         assertEquals("0123456789abcdeffedcba9876543210", new String(dst, 1, 32, StandardCharsets.US_ASCII));
         byte[] original = dst.clone();
-        assertThrows(IndexOutOfBoundsException.class, () -> value.writeFixedHexAscii(dst, 3));
+        assertThrows(IndexOutOfBoundsException.class, () -> value.writeHexAscii(dst, 3));
         assertArrayEquals(original, dst);
     }
 
@@ -357,10 +357,10 @@ class ValueTypesTest {
     }
 
     @Test
-    void wideningMulPreservesFullProduct() {
-        assertEquals(U16.of(255 * 255), U8.MAX.wideningMul(U8.MAX));
-        assertEquals(U32.of(65535L * 65535L), U16.MAX.wideningMul(U16.MAX));
-        assertEquals(U64.fromBits(0xFFFF_FFFE_0000_0001L), U32.MAX.wideningMul(U32.MAX));
-        assertEquals(U128.fromBits(-2L, 1L), U64.MAX.wideningMul(U64.MAX));
+    void mulFullPreservesFullProduct() {
+        assertEquals(U16.of(255 * 255), U8.MAX.mulFull(U8.MAX));
+        assertEquals(U32.of(65535L * 65535L), U16.MAX.mulFull(U16.MAX));
+        assertEquals(U64.fromBits(0xFFFF_FFFE_0000_0001L), U32.MAX.mulFull(U32.MAX));
+        assertEquals(U128.fromBits(-2L, 1L), U64.MAX.mulFull(U64.MAX));
     }
 }

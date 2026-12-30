@@ -7,5 +7,4 @@ module dev.gateguardian.umath {
     requires static org.jspecify;
 
     exports dev.gateguardian.umath;
-    exports dev.gateguardian.umath.annotation;
 }
