@@ -17,7 +17,9 @@ import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.Trees;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import javax.lang.model.AnnotatedConstruct;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
@@ -77,6 +79,7 @@ final class UnsignedTypeResolver {
     }
 
     private final Trees trees;
+    private final Map<Element, Boolean> unsignedScalars = new HashMap<>();
 
     UnsignedTypeResolver(Trees trees) {
         this.trees = trees;
@@ -117,6 +120,14 @@ final class UnsignedTypeResolver {
         if (element == null) {
             return false;
         }
+        // A use-site annotation was checked above. Only the declaration is stable across uses.
+        if (component) {
+            return isUnsignedDeclaration(element, true);
+        }
+        return unsignedScalars.computeIfAbsent(element, e -> isUnsignedDeclaration(e, false));
+    }
+
+    private boolean isUnsignedDeclaration(Element element, boolean component) {
         TypeMirror declared;
         if (element instanceof ExecutableElement method) {
             // javac 17 and 21 can omit return type annotations when reading a dependency.

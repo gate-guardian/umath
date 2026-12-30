@@ -153,6 +153,31 @@ Roots and logarithms round down. `sqrt()` preserves width (`sqrt(0) == 0`). `log
 - `writeDecAscii` emits `decimalLength()` ASCII digits. `writeHexAscii` emits fixed-width lowercase hex (`2 * BYTES` bytes, preserving leading zeros). All text writes and 16-byte `U128` binary writes validate the full destination range before writing.
 - `UArrays.binarySearch` uses the same unsigned order as `sort`, returning the matching index or `-insertionPoint - 1` (absolute indices even for subranges).
 
+### Multiply-add loops
+
+For a hot loop computing `acc = acc.mul(factor).add(term)`, keeping primitive bits between iterations can help HotSpot eliminate temporary objects. For 64 bits, use `UMath.add(UMath.mul(acc, factor.bits()), term.bits())` with an `@Unsigned long` accumulator. For 128 bits, keep both limbs and use the value type inside the loop.
+
+```java
+import dev.gateguardian.umath.U128;
+import dev.gateguardian.umath.Unsigned;
+
+class Polynomial {
+    // Coefficients are ordered from highest to lowest degree. Arithmetic wraps modulo 2^128.
+    static U128 evaluate(U128 x, U128[] coefficients) {
+        @Unsigned long hi = 0L;
+        @Unsigned long lo = 0L;
+        for (U128 coefficient : coefficients) {
+            U128 next = U128.fromBits(hi, lo).mul(x).add(coefficient);
+            hi = next.highBits();
+            lo = next.lowBits();
+        }
+        return U128.fromBits(hi, lo);
+    }
+}
+```
+
+The returned value can still allocate. See the [multiply-add benchmarks](docs/benchmarks.md#multiply-add-loops) for the measured cost of both loop styles.
+
 ## Modules
 
 The core artifact is a multi-release JAR with an identical public API on every JDK. Java 9+ enables `VarHandle` array access, `Arrays.compareUnsigned`, and `Math.multiplyHigh` (number parsing uses a unified ASCII fast path on all JDKs). Java 18+ adds `Math.unsignedMultiplyHigh` and JDK unsigned 64-bit division/remainder. Add `umath-ffm` only when you need `MemorySegment` support.
@@ -224,6 +249,7 @@ A full build requires **JDK 22+**. With Nix, run `nix develop` for a JDK 25 envi
 
 - [Architecture & Internals](docs/architecture.md) — MR-JAR dispatch, `U128` algorithms, I/O contracts, and `umath-lint` design.
 - [Performance Notes](docs/performance.md) — active optimizations, C2/JMH trade-offs, and rejected micro-optimizations.
+- [Benchmarks](docs/benchmarks.md) — JMH workloads, measurement units, and performance comparisons.
 - [Contributing](CONTRIBUTING.md) — repository layout, commit conventions, and PR workflow.
 - [AGENTS.md](AGENTS.md) — concise guide and invariants for coding agents.
 

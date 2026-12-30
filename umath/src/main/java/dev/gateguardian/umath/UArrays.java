@@ -18,6 +18,12 @@ import org.jspecify.annotations.Nullable;
  * if absent. Any matching index may be returned for duplicate values.
  */
 public final class UArrays {
+    // Short ranges rarely reach 0 or 255 early enough to pay for the extra branch.
+    private static final int BYTE_EARLY_EXIT_THRESHOLD = 128;
+    private static final int MIN_BYTE_COUNTING_SORT_LENGTH = 64;
+    private static final int MIN_SHORT_RADIX_SORT_LENGTH = 2_048;
+    private static final int MAX_SHORT_RADIX_SORT_LENGTH = 8_192;
+
     private UArrays() {}
 
     static void checkRange(int length, int fromIndex, int toIndex) {
@@ -91,9 +97,24 @@ public final class UArrays {
     /** Returns the unsigned minimum element in {@code array[fromIndex..toIndex)}. */
     public static @Unsigned byte min(@Unsigned byte[] array, int fromIndex, int toIndex) {
         checkNonEmptyRange(array.length, fromIndex, toIndex);
-        byte best = array[fromIndex];
+        @Unsigned byte best = array[fromIndex];
+        if (toIndex - fromIndex < BYTE_EARLY_EXIT_THRESHOLD) {
+            for (int i = fromIndex + 1; i < toIndex; i++) {
+                best = UMath.min(best, array[i]);
+            }
+            return best;
+        }
+        if (best == 0) {
+            return best;
+        }
         for (int i = fromIndex + 1; i < toIndex; i++) {
-            best = UMath.min(best, array[i]);
+            @Unsigned byte value = array[i];
+            if (UMath.lt(value, best)) {
+                if (value == 0) {
+                    return value;
+                }
+                best = value;
+            }
         }
         return best;
     }
@@ -151,9 +172,24 @@ public final class UArrays {
     /** Returns the unsigned maximum element in {@code array[fromIndex..toIndex)}. */
     public static @Unsigned byte max(@Unsigned byte[] array, int fromIndex, int toIndex) {
         checkNonEmptyRange(array.length, fromIndex, toIndex);
-        byte best = array[fromIndex];
+        @Unsigned byte best = array[fromIndex];
+        if (toIndex - fromIndex < BYTE_EARLY_EXIT_THRESHOLD) {
+            for (int i = fromIndex + 1; i < toIndex; i++) {
+                best = UMath.max(best, array[i]);
+            }
+            return best;
+        }
+        if (best == -1) {
+            return best;
+        }
         for (int i = fromIndex + 1; i < toIndex; i++) {
-            best = UMath.max(best, array[i]);
+            @Unsigned byte value = array[i];
+            if (UMath.gt(value, best)) {
+                if (value == -1) {
+                    return value;
+                }
+                best = value;
+            }
         }
         return best;
     }
@@ -215,7 +251,7 @@ public final class UArrays {
         if (length <= 1) {
             return;
         }
-        if (length >= 64) {
+        if (length >= MIN_BYTE_COUNTING_SORT_LENGTH) {
             int[] counts = new int[256];
             for (int i = fromIndex; i < toIndex; i++) {
                 counts[array[i] & 0xFF]++;
@@ -251,7 +287,7 @@ public final class UArrays {
         if (length <= 1) {
             return;
         }
-        if (length >= 2048) {
+        if (length > MAX_SHORT_RADIX_SORT_LENGTH) {
             int[] counts = new int[65_536];
             for (int i = fromIndex; i < toIndex; i++) {
                 counts[array[i] & 0xFFFF]++;
@@ -266,12 +302,58 @@ public final class UArrays {
             }
             return;
         }
+        if (length >= MIN_SHORT_RADIX_SORT_LENGTH) {
+            radixSort(array, fromIndex, toIndex);
+            return;
+        }
         for (int i = fromIndex; i < toIndex; i++) {
             array[i] ^= Short.MIN_VALUE;
         }
         Arrays.sort(array, fromIndex, toIndex);
         for (int i = fromIndex; i < toIndex; i++) {
             array[i] ^= Short.MIN_VALUE;
+        }
+    }
+
+    // Two stable byte passes avoid a 256 KiB counting table. The scratch array is at most 16 KiB.
+    private static void radixSort(@Unsigned short[] array, int fromIndex, int toIndex) {
+        int[] low = new int[256];
+        int[] high = new int[256];
+        for (int i = fromIndex; i < toIndex; i++) {
+            int value = array[i] & 0xFFFF;
+            low[value & 0xFF]++;
+            high[value >>> 8]++;
+        }
+        // If all high bytes match, the low-byte counts already determine the output.
+        int prefix = array[fromIndex] & 0xFF00;
+        if (high[prefix >>> 8] == toIndex - fromIndex) {
+            int pos = fromIndex;
+            for (int i = 0; i < low.length; i++) {
+                int end = pos + low[i];
+                Arrays.fill(array, pos, end, (short) (prefix | i));
+                pos = end;
+            }
+            return;
+        }
+
+        // The low-byte pass writes to scratch, the high-byte pass to the original slice.
+        countsToOffsets(low, 0);
+        countsToOffsets(high, fromIndex);
+        @Unsigned short[] tmp = new short[toIndex - fromIndex];
+        for (int i = fromIndex; i < toIndex; i++) {
+            @Unsigned short value = array[i];
+            tmp[low[value & 0xFF]++] = value;
+        }
+        for (@Unsigned short value : tmp) {
+            array[high[(value & 0xFFFF) >>> 8]++] = value;
+        }
+    }
+
+    private static void countsToOffsets(int[] counts, int offset) {
+        for (int i = 0; i < counts.length; i++) {
+            int count = counts[i];
+            counts[i] = offset;
+            offset += count;
         }
     }
 

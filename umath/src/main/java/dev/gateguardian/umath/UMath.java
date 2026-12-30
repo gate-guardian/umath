@@ -561,7 +561,7 @@ public final class UMath {
     /** Clamps unsigned {@code value} into {@code [min, max]}. */
     public static @Unsigned byte clamp(@Unsigned byte value, @Unsigned byte min, @Unsigned byte max) {
         if (gt(min, max)) {
-            throw new IllegalArgumentException("min (" + toUnsignedInt(min) + ") > max (" + toUnsignedInt(max) + ")");
+            throw invalidClampRange(toUnsignedLong(min), toUnsignedLong(max));
         }
         return lt(value, min) ? min : (gt(value, max) ? max : value);
     }
@@ -569,7 +569,7 @@ public final class UMath {
     /** Clamps unsigned {@code value} into {@code [min, max]}. */
     public static @Unsigned short clamp(@Unsigned short value, @Unsigned short min, @Unsigned short max) {
         if (gt(min, max)) {
-            throw new IllegalArgumentException("min (" + toUnsignedInt(min) + ") > max (" + toUnsignedInt(max) + ")");
+            throw invalidClampRange(toUnsignedLong(min), toUnsignedLong(max));
         }
         return lt(value, min) ? min : (gt(value, max) ? max : value);
     }
@@ -577,8 +577,7 @@ public final class UMath {
     /** Clamps unsigned {@code value} into {@code [min, max]}. */
     public static @Unsigned int clamp(@Unsigned int value, @Unsigned int min, @Unsigned int max) {
         if (gt(min, max)) {
-            throw new IllegalArgumentException(
-                    "min (" + toUnsignedString(min) + ") > max (" + toUnsignedString(max) + ")");
+            throw invalidClampRange(toUnsignedLong(min), toUnsignedLong(max));
         }
         return lt(value, min) ? min : (gt(value, max) ? max : value);
     }
@@ -586,10 +585,14 @@ public final class UMath {
     /** Clamps unsigned {@code value} into {@code [min, max]}. */
     public static @Unsigned long clamp(@Unsigned long value, @Unsigned long min, @Unsigned long max) {
         if (gt(min, max)) {
-            throw new IllegalArgumentException(
-                    "min (" + toUnsignedString(min) + ") > max (" + toUnsignedString(max) + ")");
+            throw invalidClampRange(min, max);
         }
         return lt(value, min) ? min : (gt(value, max) ? max : value);
+    }
+
+    private static IllegalArgumentException invalidClampRange(@Unsigned long min, @Unsigned long max) {
+        return new IllegalArgumentException(
+                "min (" + toUnsignedString(min) + ") > max (" + toUnsignedString(max) + ")");
     }
 
     /** Returns {@code |a - b|} for unsigned bytes without overflow. */
@@ -882,7 +885,7 @@ public final class UMath {
      * @throws ArithmeticException if {@code x > 2^31}
      */
     public static @Unsigned int nextPow2(@Unsigned int x) {
-        if (x == 0 || x == 1) {
+        if (x == 0) {
             return 1;
         }
         int lz = Integer.numberOfLeadingZeros(x - 1);
@@ -898,7 +901,7 @@ public final class UMath {
      * @throws ArithmeticException if {@code x > 2^63}
      */
     public static @Unsigned long nextPow2(@Unsigned long x) {
-        if (x == 0L || x == 1L) {
+        if (x == 0L) {
             return 1L;
         }
         int lz = Long.numberOfLeadingZeros(x - 1L);
@@ -1261,7 +1264,7 @@ public final class UMath {
 
     /** Parses an unsigned 8-bit integer from {@code s[begin..end)} in {@code radix}. */
     public static @Unsigned byte parseU8(CharSequence s, int begin, int end, int radix) {
-        int value = parseU32(s, begin, end, radix);
+        @Unsigned int value = parseU32(s, begin, end, radix);
         if ((value & ~0xFF) != 0) {
             throw new NumberFormatException("Value exceeds unsigned byte range");
         }
@@ -1280,7 +1283,7 @@ public final class UMath {
 
     /** Parses an unsigned 16-bit integer from {@code s[begin..end)} in {@code radix}. */
     public static @Unsigned short parseU16(CharSequence s, int begin, int end, int radix) {
-        int value = parseU32(s, begin, end, radix);
+        @Unsigned int value = parseU32(s, begin, end, radix);
         if ((value & ~0xFFFF) != 0) {
             throw new NumberFormatException("Value exceeds unsigned short range");
         }

@@ -19,11 +19,16 @@ class UArraysTest {
         assertTrue(UArrays.compare(null, new byte[0]) < 0);
         assertTrue(UArrays.compare(new byte[0], null) > 0);
 
-        byte[] b1 = {0x7F};
-        byte[] b2 = {(byte) 0x80};
+        byte[] b1 = new byte[10];
+        byte[] b2 = new byte[10];
+        b1[1] = 0x7F;
+        b2[1] = (byte) 0x80;
+        assertTrue(UArrays.compare(b1, 1, 9, b2, 1, 9) < 0);
+        b1[1] = b2[1];
+        b2[9] = 1;
+        assertEquals(0, UArrays.compare(b1, 1, 9, b2, 1, 9));
         assertTrue(UArrays.compare(b1, b2) < 0);
         assertTrue(UArrays.compare(new byte[] {1, 2}, new byte[] {1, 2, 0}) < 0);
-        assertEquals(0, UArrays.compare(new byte[] {9, 1, 2}, 1, 3, new byte[] {1, 2, 9}, 0, 2));
 
         short[] s1 = {Short.MAX_VALUE};
         short[] s2 = {Short.MIN_VALUE};
@@ -96,52 +101,83 @@ class UArraysTest {
     }
 
     @Test
-    void sortCountingAndFallbackBoundaries() {
+    void byteExtremaRespectSliceBoundaries() {
+        for (int length : new int[] {127, 128, 129, 4096}) {
+            byte[] values = new byte[length + 2];
+            Arrays.fill(values, (byte) 0x80);
+            values[0] = 0;
+            values[length + 1] = -1;
+            values[2] = 1;
+            values[length] = -2;
+            assertEquals(1, UArrays.min(values, 1, length + 1));
+            assertEquals((byte) 0xFE, UArrays.max(values, 1, length + 1));
+
+            for (int pos : new int[] {1, 1 + length / 2, length}) {
+                byte original = values[pos];
+                values[pos] = 0;
+                assertEquals(0, UArrays.min(values, 1, length + 1));
+                values[pos] = -1;
+                assertEquals((byte) 0xFF, UArrays.max(values, 1, length + 1));
+                values[pos] = original;
+            }
+        }
+        byte[] values = new byte[128];
+        assertThrows(ArrayIndexOutOfBoundsException.class, () -> UArrays.min(values, 0, 129));
+        values[0] = -1;
+        assertThrows(ArrayIndexOutOfBoundsException.class, () -> UArrays.max(values, 0, 129));
+    }
+
+    @Test
+    void sortAlgorithmBoundaries() {
         Random rng = new Random(0x5017_0A11L);
         for (int len : new int[] {0, 1, 63, 64, 4096}) {
             byte[] actual = new byte[len + 2];
             actual[0] = (byte) 0xFE;
             actual[len + 1] = 0x03;
-            byte[] expected = new byte[len];
+            int[] expected = new int[len];
             for (int i = 0; i < len; i++) {
-                byte v = (byte) rng.nextInt(256);
-                actual[i + 1] = v;
-                expected[i] = v;
-            }
-            for (int i = 0; i < len; i++) {
-                expected[i] ^= Byte.MIN_VALUE;
+                expected[i] = rng.nextInt(256);
+                actual[i + 1] = (byte) expected[i];
             }
             Arrays.sort(expected);
-            for (int i = 0; i < len; i++) {
-                expected[i] ^= Byte.MIN_VALUE;
-            }
             UArrays.sort(actual, 1, len + 1);
             assertEquals((byte) 0xFE, actual[0]);
             assertEquals((byte) 0x03, actual[len + 1]);
-            assertArrayEquals(expected, Arrays.copyOfRange(actual, 1, len + 1));
+            for (int i = 0; i < len; i++) {
+                assertEquals(expected[i], actual[i + 1] & 0xFF);
+            }
         }
 
-        for (int len : new int[] {0, 1, 2047, 2048, 8192}) {
-            short[] actual = new short[len + 2];
-            actual[0] = (short) 0xFFFE;
-            actual[len + 1] = 0x0003;
-            short[] expected = new short[len];
-            for (int i = 0; i < len; i++) {
-                short v = (short) rng.nextInt(65_536);
-                actual[i + 1] = v;
-                expected[i] = v;
+        for (int len : new int[] {0, 1, 2047, 2048, 2049, 4096, 8191, 8192, 8193}) {
+            verifyShortSort(rng.ints(len, 0, 65_536).toArray());
+        }
+    }
+
+    @Test
+    void sortShortsWithRepeatedBytes() {
+        // Vary neither byte, just the low byte, just the high byte, or both.
+        for (int step : new int[] {0, 1, 256, 257}) {
+            int[] values = new int[4096];
+            for (int i = 0; i < values.length; i++) {
+                values[i] = 0xFFFF - (i & 0xFF) * step;
             }
-            for (int i = 0; i < len; i++) {
-                expected[i] ^= Short.MIN_VALUE;
-            }
-            Arrays.sort(expected);
-            for (int i = 0; i < len; i++) {
-                expected[i] ^= Short.MIN_VALUE;
-            }
-            UArrays.sort(actual, 1, len + 1);
-            assertEquals((short) 0xFFFE, actual[0]);
-            assertEquals((short) 0x0003, actual[len + 1]);
-            assertArrayEquals(expected, Arrays.copyOfRange(actual, 1, len + 1));
+            verifyShortSort(values);
+        }
+    }
+
+    private static void verifyShortSort(int[] expected) {
+        short[] actual = new short[expected.length + 2];
+        actual[0] = (short) 0xFFFE;
+        actual[actual.length - 1] = 3;
+        for (int i = 0; i < expected.length; i++) {
+            actual[i + 1] = (short) expected[i];
+        }
+        Arrays.sort(expected);
+        UArrays.sort(actual, 1, actual.length - 1);
+        assertEquals((short) 0xFFFE, actual[0]);
+        assertEquals(3, actual[actual.length - 1]);
+        for (int i = 0; i < expected.length; i++) {
+            assertEquals(expected[i], actual[i + 1] & 0xFFFF);
         }
     }
 

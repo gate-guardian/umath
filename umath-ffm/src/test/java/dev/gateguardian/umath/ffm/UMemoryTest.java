@@ -43,27 +43,32 @@ class UMemoryTest {
     }
 
     @Test
-    void shortSegmentRejectsBothByteOrdersBeforeWriting() {
-        byte[] bytes = new byte[20];
-        MemorySegment segment = MemorySegment.ofArray(bytes).asSlice(1, 16);
-        assertThrows(IndexOutOfBoundsException.class, () -> UMemory.writeU128BE(segment, 1, U128.MAX));
-        assertArrayEquals(new byte[20], bytes);
-        assertThrows(IndexOutOfBoundsException.class, () -> UMemory.writeU128LE(segment, 1, U128.MAX));
-        assertArrayEquals(new byte[20], bytes);
-        assertThrows(IndexOutOfBoundsException.class, () -> UMemory.writeU128LE(segment, Long.MAX_VALUE, U128.MAX));
+    void segmentRejectsBothByteOrdersBeforeWriting() {
+        byte[] bytes = new byte[U128.BYTES + 2];
+        MemorySegment segment = MemorySegment.ofArray(bytes).asSlice(1, U128.BYTES);
+        byte[] original = bytes.clone();
+        for (long offset : new long[] {-1L, 1L, Long.MAX_VALUE}) {
+            assertThrows(IndexOutOfBoundsException.class, () -> UMemory.writeU128BE(segment, offset, U128.MAX));
+            assertArrayEquals(original, bytes);
+            assertThrows(IndexOutOfBoundsException.class, () -> UMemory.writeU128LE(segment, offset, U128.MAX));
+            assertArrayEquals(original, bytes);
+        }
     }
 
     @Test
-    void heapArraySegmentRoundTrip() {
-        byte[] backing = new byte[24];
-        MemorySegment seg = MemorySegment.ofArray(backing);
-        U128 v = U128.fromBits(0xFEDCBA9876543210L, 0x0123456789ABCDEFL);
-        UMemory.writeU128BE(seg, 3L, v);
-        assertEquals(v, U128.readBE(backing, 3));
-        assertEquals(v, UMemory.readU128BE(seg, 3L));
+    void unalignedHeapWritesEndExactlyAtTheSliceBoundary() {
+        byte[] bytes = new byte[U128.BYTES + 4];
+        MemorySegment slice = MemorySegment.ofArray(bytes).asSlice(1, U128.BYTES + 2);
+        U128 value = U128.fromBits(0x0123456789ABCDEFL, 0xFEDCBA9876543210L);
+        byte[] expected = bytes.clone();
+        value.writeBE(expected, 3);
+        UMemory.writeU128BE(slice, 2L, value);
+        assertArrayEquals(expected, bytes);
+        assertEquals(value, UMemory.readU128BE(slice, 2L));
 
-        UMemory.writeU128LE(seg, 5L, v);
-        assertEquals(v, U128.readLE(backing, 5));
-        assertEquals(v, UMemory.readU128LE(seg, 5L));
+        value.writeLE(expected, 3);
+        UMemory.writeU128LE(slice, 2L, value);
+        assertArrayEquals(expected, bytes);
+        assertEquals(value, UMemory.readU128LE(slice, 2L));
     }
 }

@@ -46,7 +46,6 @@ public final class UMathLintPlugin implements Plugin {
         }
 
         Trees trees = Trees.instance(task);
-        UMathLintScanner scanner = new UMathLintScanner(trees, severity);
         task.addTaskListener(new TaskListener() {
             @Override
             public void finished(TaskEvent event) {
@@ -55,7 +54,8 @@ public final class UMathLintPlugin implements Plugin {
                 }
                 TreePath path = trees.getPath(event.getTypeElement());
                 if (path != null) {
-                    scanner.scan(path, null);
+                    // Keep cached declarations local to this completed type analysis.
+                    new UMathLintScanner(trees, severity).scan(path, null);
                 }
             }
         });

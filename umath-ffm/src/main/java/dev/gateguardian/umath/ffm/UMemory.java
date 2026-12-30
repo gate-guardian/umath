@@ -67,15 +67,15 @@ public final class UMemory {
 
     /** Reads a big-endian unsigned 128-bit integer from {@code segment}. */
     public static U128 readU128BE(MemorySegment segment, long offset) {
-        long hi = segment.get(BE_U64, offset);
-        long lo = segment.get(BE_U64, offset + 8L);
+        @Unsigned long hi = readU64BE(segment, offset);
+        @Unsigned long lo = readU64BE(segment, offset + Long.BYTES);
         return U128.fromBits(hi, lo);
     }
 
     /** Reads a little-endian unsigned 128-bit integer from {@code segment}. */
     public static U128 readU128LE(MemorySegment segment, long offset) {
-        long lo = segment.get(LE_U64, offset);
-        long hi = segment.get(LE_U64, offset + 8L);
+        @Unsigned long lo = readU64LE(segment, offset);
+        @Unsigned long hi = readU64LE(segment, offset + Long.BYTES);
         return U128.fromBits(hi, lo);
     }
 
@@ -112,14 +112,14 @@ public final class UMemory {
     /** Writes a big-endian unsigned 128-bit integer to {@code segment}. */
     public static void writeU128BE(MemorySegment segment, long offset, U128 value) {
         Objects.checkFromIndexSize(offset, U128.BYTES, segment.byteSize());
-        segment.set(BE_U64, offset, value.highBits());
-        segment.set(BE_U64, offset + 8L, value.lowBits());
+        writeU64BE(segment, offset, value.highBits());
+        writeU64BE(segment, offset + Long.BYTES, value.lowBits());
     }
 
     /** Writes a little-endian unsigned 128-bit integer to {@code segment}. */
     public static void writeU128LE(MemorySegment segment, long offset, U128 value) {
         Objects.checkFromIndexSize(offset, U128.BYTES, segment.byteSize());
-        segment.set(LE_U64, offset, value.lowBits());
-        segment.set(LE_U64, offset + 8L, value.highBits());
+        writeU64LE(segment, offset, value.lowBits());
+        writeU64LE(segment, offset + Long.BYTES, value.highBits());
     }
 }

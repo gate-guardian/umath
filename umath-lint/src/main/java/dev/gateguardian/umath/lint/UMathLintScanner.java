@@ -98,8 +98,12 @@ final class UMathLintScanner extends TreePathScanner<@Nullable Void, @Nullable V
     }
 
     private void checkImplicitWidening(ExpressionTree expression, @Nullable TypeMirror target) {
+        // If even a byte cannot widen to this type, no unsigned operand can.
+        if (target == null || !Width.BYTE.isWidenedTo(target)) {
+            return;
+        }
         Width width = resolver.unsignedWidth(new TreePath(getCurrentPath(), expression));
-        if (width != null && target != null && width.isWidenedTo(target)) {
+        if (width != null && width.isWidenedTo(target)) {
             reportWidening(width, target, expression);
         }
     }
@@ -312,7 +316,7 @@ final class UMathLintScanner extends TreePathScanner<@Nullable Void, @Nullable V
     public @Nullable Void visitMethodInvocation(MethodInvocationTree node, @Nullable Void unused) {
         TreePath path = getCurrentPath();
         List<? extends ExpressionTree> args = node.getArguments();
-        if (trees.getElement(path) instanceof ExecutableElement method) {
+        if (!args.isEmpty() && trees.getElement(path) instanceof ExecutableElement method) {
             if (args.size() == 1
                     && "valueOf".contentEquals(method.getSimpleName())
                     && method.getEnclosingElement() instanceof TypeElement owner
@@ -329,8 +333,9 @@ final class UMathLintScanner extends TreePathScanner<@Nullable Void, @Nullable V
 
     @Override
     public @Nullable Void visitNewClass(NewClassTree node, @Nullable Void unused) {
-        if (trees.getElement(getCurrentPath()) instanceof ExecutableElement constructor) {
-            checkCallArguments(node.getArguments(), constructor);
+        List<? extends ExpressionTree> args = node.getArguments();
+        if (!args.isEmpty() && trees.getElement(getCurrentPath()) instanceof ExecutableElement constructor) {
+            checkCallArguments(args, constructor);
         }
         return super.visitNewClass(node, null);
     }

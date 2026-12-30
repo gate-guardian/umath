@@ -33,14 +33,16 @@ Both limbs are interpreted as unsigned in `hi × 2⁶⁴ + lo`:
 
 ## Text and Binary I/O
 
-- `U128` parsing groups digits by the largest power of the radix fitting in an unsigned `long`; only the multiply-add between groups requires a 128-bit overflow check.
-- All widths share a unified ASCII digit-table fast path in `UText` with a cold `Character.digit` fallback for non-ASCII Unicode digits. Power-of-two radices format by extracting bits directly.
+- `U128` parsing groups digits by the largest power of the radix fitting in an unsigned `long`. Only the multiply-add between groups requires a 128-bit overflow check. For 16–32 hexadecimal digits, the final 16 digits form the low limb and any preceding digits form the high limb directly.
+- Decimal groups have 19 digits after the initial group. Multiplying a nonzero high limb by 10¹⁹ fits in 64 bits only when that limb equals one. In this case, check that adding the carry from the low limb to 10¹⁹ also fits. All decimal lengths share one result construction so HotSpot can eliminate the object when the caller only uses its bits.
+- All widths share the digit loops in `UText`. Decimal input uses a direct ASCII digit check, other radices use a lookup table, and non-ASCII digits fall back to `Character.digit`. The caller must bound each group to one 64-bit limb before entering the loop. Power-of-two radices format by extracting bits directly.
 - Validate the full destination range before emitting any output. For two-limb binary writes, check all 16 bytes before the first store (including in `UMemory`).
 - `ByteBuffer` reads and writes use absolute offsets, honor `limit`, and preserve position, limit, and byte order.
 
 ## Compiler Plugin (`umath-lint`)
 
 - Register one javac listener per compiler task in `UMathLintPlugin`. Visit the completed type on each `ANALYZE` event because a source file may declare multiple top-level types.
+- Cache scalar declaration annotations by `Element` only for the current type analysis. Check use-site annotations, array components, and warning suppression separately so that shadowed names and suppressed expressions stay independent.
 - Mark raw unsigned integer bits with `@Unsigned`, including array elements and method results. Leave zero-extended values, comparison results, indices, counts, and `UMath.checked*` results signed.
 - Keep both `ElementType.TYPE_USE` and `ElementType.METHOD` targets on `@Unsigned`. With compiled dependencies, javac 17 and 21 can expose the method declaration annotation while omitting the return type annotation; `UnsignedTypeResolver` checks both. For locals, inspect both the attributed type and the declaration tree to recover explicit type-use annotations.
 

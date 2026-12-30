@@ -5,6 +5,7 @@ package dev.gateguardian.umath.bench;
 import dev.gateguardian.umath.U64;
 import dev.gateguardian.umath.U8;
 import dev.gateguardian.umath.UMath;
+import dev.gateguardian.umath.Unsigned;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
@@ -17,156 +18,204 @@ import org.openjdk.jmh.annotations.State;
 
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
-@State(Scope.Thread)
 public class UMathBenchmark {
-    private long left;
-    private long right;
-    private byte leftByte;
-    private byte rightByte;
-    private byte[] ioBuffer;
-    private byte[] asciiBuffer;
-    private String decimalField;
-    private int[] ints;
-    private long[] longs;
-    private U64[] u64Values;
-    private String[] u64Decimals;
-    private String u32Slice;
-    private int index;
-    private long smallValue;
+    private static final int BATCH_SIZE = 64;
+    private static final int INDEX_MASK = BATCH_SIZE - 1;
 
-    @Setup
-    public void setup() {
-        left = 0xFEDC_BA98_7654_3210L;
-        right = 0x9E37_79B9_7F4A_7C15L;
-        leftByte = (byte) 200;
-        rightByte = (byte) 100;
-        ioBuffer = new byte[16];
-        asciiBuffer = new byte[32];
-        decimalField = "prefix:18446744073709551615:suffix";
-        u32Slice = "prefix:4294967295:suffix";
-        UMath.writeU64LE(ioBuffer, 1, left);
+    @State(Scope.Thread)
+    public static class Operands {
+        private @Unsigned long left;
+        private @Unsigned long right;
+        private @Unsigned byte leftByte;
+        private @Unsigned byte rightByte;
+        private @Unsigned long smallValue;
 
-        Random rng = new Random(0x5EED_64L);
-        ints = new int[64];
-        longs = new long[64];
-        u64Values = new U64[64];
-        u64Decimals = new String[64];
-        for (int i = 0; i < 64; i++) {
-            int shift32 = i & 31;
-            int shift64 = i & 63;
-            ints[i] = rng.nextInt() >>> shift32;
-            longs[i] = rng.nextLong() >>> shift64;
-            u64Values[i] = U64.fromBits(longs[i] | 0x100L);
-            u64Decimals[i] = UMath.toUnsignedString(longs[i]);
+        @Setup
+        public void setup() {
+            left = 0xFEDC_BA98_7654_3210L;
+            right = 0x9E37_79B9_7F4A_7C15L;
+            leftByte = (byte) 200;
+            rightByte = (byte) 100;
+            smallValue = 42L;
         }
-        smallValue = 42L;
+    }
+
+    @State(Scope.Thread)
+    public static class Buffers {
+        private final byte[] ioBuffer = new byte[16];
+        private final byte[] asciiBuffer = new byte[32];
+        private String u64Slice;
+        private String u32Slice;
+
+        @Setup
+        public void setup(Operands inputs) {
+            UMath.writeU64LE(ioBuffer, 1, inputs.left);
+            u64Slice = "prefix:18446744073709551615:suffix";
+            u32Slice = "prefix:4294967295:suffix";
+        }
+    }
+
+    @State(Scope.Thread)
+    public static class Samples {
+        private final @Unsigned int[] ints = new int[BATCH_SIZE];
+        private final @Unsigned long[] longs = new long[BATCH_SIZE];
+        private final U64[] u64Values = new U64[BATCH_SIZE];
+        private final String[] u64Decimals = new String[BATCH_SIZE];
+        private final String[] u64Binary = new String[BATCH_SIZE];
+        private final String[] u64Hex = new String[BATCH_SIZE];
+        private int index;
+
+        @Setup
+        public void setup() {
+            Random rng = new Random(0x5EED_64L);
+            for (int i = 0; i < BATCH_SIZE; i++) {
+                ints[i] = rng.nextInt() >>> (i & 31);
+                @Unsigned long bits = rng.nextLong();
+                u64Binary[i] = Long.toBinaryString(bits);
+                u64Hex[i] = Long.toHexString(bits);
+                longs[i] = bits >>> (i & 63);
+                u64Values[i] = U64.fromBits(longs[i] | 0x100L);
+                u64Decimals[i] = UMath.toUnsignedString(longs[i]);
+            }
+        }
+
+        private int nextIndex() {
+            return index++ & INDEX_MASK;
+        }
+    }
+
+    // Arithmetic and bit operations
+
+    @Benchmark
+    public @Unsigned long addU64(Operands inputs) {
+        return UMath.add(inputs.left, inputs.right);
     }
 
     @Benchmark
-    public long addU64() {
-        return UMath.add(left, right);
+    public @Unsigned long addSaturatedU64(Operands inputs) {
+        return UMath.addSaturated(inputs.left, inputs.right);
     }
 
     @Benchmark
-    public long addSaturatedU64() {
-        return UMath.addSaturated(left, right);
+    public @Unsigned long mulHighU64(Operands inputs) {
+        return UMath.mulHigh(inputs.left, inputs.right);
     }
 
     @Benchmark
-    public long mulHighU64() {
-        return UMath.mulHigh(left, right);
+    public @Unsigned int mulSaturatedU32(Samples samples) {
+        int i = samples.nextIndex();
+        return UMath.mulSaturated(samples.ints[i], samples.ints[(i + 1) & INDEX_MASK]);
     }
 
     @Benchmark
-    public long readU64LE() {
-        return UMath.readU64LE(ioBuffer, 1);
+    public U8 u8AddSaturated(Operands inputs) {
+        return U8.fromBits(inputs.leftByte).addSaturated(U8.fromBits(inputs.rightByte));
     }
 
     @Benchmark
-    public void writeU64LE() {
-        UMath.writeU64LE(ioBuffer, 1, left);
+    public int trailingZerosU8(Samples samples) {
+        return UMath.trailingZeros((byte) samples.ints[samples.nextIndex()]);
+    }
+
+    // Binary I/O, text output and parsing
+
+    @Benchmark
+    public @Unsigned long readU64LE(Buffers buffers) {
+        return UMath.readU64LE(buffers.ioBuffer, 1);
     }
 
     @Benchmark
-    public long parseU64Slice() {
-        return UMath.parseU64(decimalField, 7, 27, 10);
+    public void writeU64LE(Operands inputs, Buffers buffers) {
+        UMath.writeU64LE(buffers.ioBuffer, 1, inputs.left);
     }
 
     @Benchmark
-    public int writeDecAsciiU64() {
-        return UMath.writeDecAscii(asciiBuffer, 0, left);
+    public String toFixedHexU64(Operands inputs) {
+        return UMath.toFixedHex(inputs.left);
     }
 
     @Benchmark
-    public U8 u8AddSaturated() {
-        return U8.fromBits(leftByte).addSaturated(U8.fromBits(rightByte));
+    public int writeHexAsciiU64(Operands inputs, Buffers buffers) {
+        return UMath.writeHexAscii(buffers.asciiBuffer, 0, inputs.left);
     }
 
     @Benchmark
-    public String toFixedHexU64() {
-        return UMath.toFixedHex(left);
+    public int writeDecAsciiU64(Operands inputs, Buffers buffers) {
+        return UMath.writeDecAscii(buffers.asciiBuffer, 0, inputs.left);
     }
 
     @Benchmark
-    public int writeHexAsciiU64() {
-        return UMath.writeHexAscii(asciiBuffer, 0, left);
+    public @Unsigned int parseU32Slice(Buffers buffers) {
+        return UMath.parseU32(buffers.u32Slice, 7, 17, 10);
     }
 
     @Benchmark
-    public int decimalLengthU32() {
+    public @Unsigned long parseU64Slice(Buffers buffers) {
+        return UMath.parseU64(buffers.u64Slice, 7, 27, 10);
+    }
+
+    @Benchmark
+    public @Unsigned long parseU64Binary(Samples samples) {
+        return UMath.parseU64(samples.u64Binary[samples.nextIndex()], 2);
+    }
+
+    @Benchmark
+    public @Unsigned long parseU64Hex(Samples samples) {
+        return UMath.parseU64(samples.u64Hex[samples.nextIndex()], 16);
+    }
+
+    // Each invocation processes the entire batch.
+
+    @Benchmark
+    public int decimalLengthU32(Samples samples) {
         int acc = 0;
-        for (int i = 0; i < 64; i++) {
-            acc += UMath.decimalLength(ints[i]);
+        for (int i = 0; i < BATCH_SIZE; i++) {
+            acc += UMath.decimalLength(samples.ints[i]);
         }
         return acc;
     }
 
     @Benchmark
-    public int decimalLengthU64() {
+    public int decimalLengthU64(Samples samples) {
         int acc = 0;
-        for (int i = 0; i < 64; i++) {
-            acc += UMath.decimalLength(longs[i]);
+        for (int i = 0; i < BATCH_SIZE; i++) {
+            acc += UMath.decimalLength(samples.longs[i]);
         }
         return acc;
     }
 
     @Benchmark
-    public int parseU32Slice() {
-        return UMath.parseU32(u32Slice, 7, 17, 10);
-    }
-
-    @Benchmark
-    public long parseU64DecimalBatch() {
+    public long parseU64DecimalBatch(Samples samples) {
         long acc = 0L;
-        for (int i = 0; i < 64; i++) {
-            acc ^= UMath.parseU64(u64Decimals[i]);
+        for (int i = 0; i < BATCH_SIZE; i++) {
+            acc ^= UMath.parseU64(samples.u64Decimals[i]);
         }
         return acc;
     }
 
-    @Benchmark
-    public int trailingZerosU8() {
-        int i = index++ & 63;
-        return UMath.trailingZeros((byte) ints[i]);
-    }
+    // Loop-carried values and escaping results
 
     @Benchmark
-    public int mulSaturatedU32() {
-        int i = index++ & 63;
-        return UMath.mulSaturated(ints[i], ints[(i + 1) & 63]);
-    }
-
-    @Benchmark
-    public long u64ChainNoEscape() {
-        U64 acc = U64.fromBits(left);
-        for (int i = 0; i < 64; i++) {
-            acc = acc.mul(u64Values[i]).add(u64Values[(i + 1) & 63]);
+    public @Unsigned long u64ChainNoEscape(Operands inputs, Samples samples) {
+        U64 acc = U64.fromBits(inputs.left);
+        for (int i = 0; i < BATCH_SIZE; i++) {
+            acc = acc.mul(samples.u64Values[i]).add(samples.u64Values[(i + 1) & INDEX_MASK]);
         }
         return acc.bits();
     }
 
     @Benchmark
-    public U64 u64EscapeSmall() {
-        return U64.fromBits(smallValue);
+    public @Unsigned long u64ChainPrimitive(Operands inputs, Samples samples) {
+        @Unsigned long acc = inputs.left;
+        for (int i = 0; i < BATCH_SIZE; i++) {
+            acc = UMath.add(
+                    UMath.mul(acc, samples.u64Values[i].bits()), samples.u64Values[(i + 1) & INDEX_MASK].bits());
+        }
+        return acc;
+    }
+
+    @Benchmark
+    public U64 u64EscapeSmall(Operands inputs) {
+        return U64.fromBits(inputs.smallValue);
     }
 }

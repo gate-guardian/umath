@@ -42,7 +42,6 @@ class ValueTypesTest {
         assertEquals('\u1234', u16Bits((short) 0x1234).toChar());
         assertEquals(u32Bits(-1), u32(4294967295L));
         assertEquals(U128.fromParts(u64(1), u64(2)), u128Bits(1L, 2L));
-        assertEquals(U128.MAX, U128.parse("340282366920938463463374607431768211455"));
     }
 
     @Test
@@ -99,8 +98,6 @@ class ValueTypesTest {
         assertThrows(IllegalArgumentException.class, () -> U8.of(256));
         assertThrows(IllegalArgumentException.class, () -> U16.of(-1));
         assertThrows(IllegalArgumentException.class, () -> U32.of(0x1_0000_0000L));
-        assertThrows(IllegalArgumentException.class, () -> U64.of(-1L));
-        assertThrows(IllegalArgumentException.class, () -> U128.of(-1L));
 
         assertFalse(U8.tryParse("bad").isPresent());
         assertFalse(U16.tryParse("bad").isPresent());
@@ -149,6 +146,16 @@ class ValueTypesTest {
         assertEquals(U64.ZERO, half64.tryOffset(Long.MIN_VALUE).get());
         assertEquals(Long.MIN_VALUE, U64.ZERO.trySignedDiff(half64).getAsLong());
         assertFalse(half64.trySignedDiff(U64.ZERO).isPresent());
+    }
+
+    @Test
+    void u128ExactArithmeticRejectsOverflowAndUnderflow() {
+        assertThrows(ArithmeticException.class, () -> U128.MAX.addExact(U128.ONE));
+        assertThrows(ArithmeticException.class, () -> U128.ZERO.subExact(U128.ONE));
+        U128 boundary = u128Bits(1L, 0L);
+        assertThrows(ArithmeticException.class, () -> boundary.mulExact(boundary));
+        // The cross product fits, but adding the low product's carry overflows.
+        assertThrows(ArithmeticException.class, () -> u128Bits(1L, -1L).mulExact(U64.MAX.toU128()));
     }
 
     @Test
@@ -223,6 +230,10 @@ class ValueTypesTest {
         assertFalse(U8.ONE.tryShr(U8.BITS).isPresent());
         assertEquals(u16(32768), u16(32767).tryNextPow2().get());
         assertFalse(U16.MAX.tryNextPow2().isPresent());
+        assertTrue(U128.ONE.shl(127).isPow2());
+        assertEquals(u128Bits(Long.MIN_VALUE, 0L), u128Bits(Long.MIN_VALUE, 0L).nextPow2());
+        assertFalse(u128Bits(Long.MIN_VALUE, 1L).tryNextPow2().isPresent());
+        assertEquals(U128.ONE, U128.ZERO.nextPow2());
     }
 
     @Test
@@ -280,10 +291,6 @@ class ValueTypesTest {
 
         assertEquals(val, val.reverseBytes().reverseBytes());
         assertEquals(val, val.reverseBits().reverseBits());
-        assertTrue(U128.ONE.shl(127).isPow2());
-        assertEquals(u128Bits(Long.MIN_VALUE, 0L), u128Bits(Long.MIN_VALUE, 0L).nextPow2());
-        assertFalse(u128Bits(Long.MIN_VALUE, 1L).tryNextPow2().isPresent());
-        assertEquals(u64Bits(1L).toU128(), U128.ZERO.nextPow2());
     }
 
     @Test

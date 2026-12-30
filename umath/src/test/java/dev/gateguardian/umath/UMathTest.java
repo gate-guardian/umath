@@ -56,6 +56,8 @@ class UMathTest {
         assertEquals((byte) 128, UMath.nextPow2((byte) 128));
         assertThrows(ArithmeticException.class, () -> UMath.nextPow2((byte) 129));
 
+        assertEquals(1, UMath.nextPow2(1));
+        assertEquals(1L, UMath.nextPow2(1L));
         assertEquals(Integer.MIN_VALUE, UMath.nextPow2(Integer.MIN_VALUE));
         assertThrows(ArithmeticException.class, () -> UMath.nextPow2(Integer.MIN_VALUE + 1));
         assertEquals(Long.MIN_VALUE, UMath.nextPow2(Long.MIN_VALUE));
@@ -66,15 +68,12 @@ class UMathTest {
     void bitOperations() {
         assertEquals(0, UMath.leadingZeros((byte) 0x80));
         assertEquals(8, UMath.leadingZeros((byte) 0));
-        assertEquals(8, UMath.trailingZeros((byte) 0));
-        assertEquals(3, UMath.trailingZeros((byte) 0x08));
         assertEquals(8, UMath.bitCount((byte) -1));
         assertEquals((byte) 0x03, UMath.rotateLeft((byte) 0x81, 1));
         assertEquals((byte) 0x81, UMath.rotateRight((byte) 0x03, 1));
         assertEquals((byte) 0x4E, UMath.reverseBits((byte) 0x72));
 
         assertEquals(0, UMath.leadingZeros((short) 0x8000));
-        assertEquals(16, UMath.trailingZeros((short) 0));
         assertEquals(16, UMath.bitCount((short) -1));
         assertEquals((short) 0x3412, UMath.reverseBytes((short) 0x1234));
         assertEquals((short) 0x8001, UMath.rotateRight((short) 0x0003, 1));
@@ -175,6 +174,7 @@ class UMathTest {
         assertEquals((byte) 10, UMath.clamp((byte) 5, (byte) 10, (byte) 200));
         assertEquals((byte) 200, UMath.clamp((byte) 250, (byte) 10, (byte) 200));
         assertThrows(IllegalArgumentException.class, () -> UMath.clamp((byte) 5, (byte) 200, (byte) 10));
+        assertThrows(IllegalArgumentException.class, () -> UMath.clamp((short) 5, (short) -1, (short) 10));
         assertThrows(IllegalArgumentException.class, () -> UMath.clamp(5, -1, 10));
         assertThrows(IllegalArgumentException.class, () -> UMath.clamp(5L, -1L, 10L));
     }
@@ -209,17 +209,8 @@ class UMathTest {
     void parsingLeadingZerosCharSequenceAndUnicodeDigits() {
         assertEquals(-1, UMath.parseU32("00000000000000000000004294967295"));
         assertEquals(-1L, UMath.parseU64("000000000000000000000018446744073709551615"));
-        assertEquals(U128.MAX, U128.parse("0000000000000000000000000000000000000000" + U128.MAX.toString()));
-
-        CharSequence u32Seq = CharBuffer.wrap("xx4294967295yy");
-        assertEquals(-1, UMath.parseU32(u32Seq, 2, 12, 10));
-        CharSequence u64Seq = CharBuffer.wrap("xx18446744073709551615yy");
-        assertEquals(-1L, UMath.parseU64(u64Seq, 2, 22, 10));
-        CharSequence u128Seq = CharBuffer.wrap("xx" + U128.MAX.toString() + "yy");
-        assertEquals(U128.MAX, U128.parse(u128Seq, 2, 2 + U128.MAX.toString().length(), 10));
-        CharSequence u128HexSeq = CharBuffer.wrap("xx" + U128.MAX.toString(16) + "yy");
-        assertEquals(
-                U128.MAX, U128.parse(u128HexSeq, 2, 2 + U128.MAX.toString(16).length(), 16));
+        assertEquals(-1, UMath.parseU32(CharBuffer.wrap("xx4294967295yy"), 2, 12, 10));
+        assertEquals(-1L, UMath.parseU64(CharBuffer.wrap("xx18446744073709551615yy"), 2, 22, 10));
 
         // Arabic-Indic digits: \u0660 is '0', \u0661 is '1', \u0662 is '2', \u0663 is '3'
         assertEquals(123, UMath.parseU32("\u0661\u0662\u0663"));

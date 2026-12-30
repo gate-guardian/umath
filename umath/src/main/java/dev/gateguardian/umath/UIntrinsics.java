@@ -39,14 +39,7 @@ final class UIntrinsics {
 
     static long readU64BE(byte[] buf, int off) {
         UMath.checkBounds(buf.length, off, 8);
-        return ((buf[off] & 0xFFL) << 56)
-                | ((buf[off + 1] & 0xFFL) << 48)
-                | ((buf[off + 2] & 0xFFL) << 40)
-                | ((buf[off + 3] & 0xFFL) << 32)
-                | ((buf[off + 4] & 0xFFL) << 24)
-                | ((buf[off + 5] & 0xFFL) << 16)
-                | ((buf[off + 6] & 0xFFL) << 8)
-                | (buf[off + 7] & 0xFFL);
+        return readU64BEUnchecked(buf, off);
     }
 
     static long readU64LE(byte[] buf, int off) {
@@ -154,13 +147,13 @@ final class UIntrinsics {
         int bLength = bTo - bFrom;
         int common = Math.min(aLength, bLength);
         int i = 0;
-        while (i + 8 <= common) {
+        while (i <= common - Long.BYTES) {
             long wordA = readU64BEUnchecked(a, aFrom + i);
             long wordB = readU64BEUnchecked(b, bFrom + i);
             if (wordA != wordB) {
                 return Long.compareUnsigned(wordA, wordB);
             }
-            i += 8;
+            i += Long.BYTES;
         }
         while (i < common) {
             int comparison = UMath.compare(a[aFrom + i], b[bFrom + i]);

@@ -8,12 +8,15 @@ import java.util.Arrays;
 
 /** Shared text operations for primitive values and the limbs of a U128. */
 final class UText {
+    static final int DECIMAL_GROUP_DIGITS = 19;
+
     private static final boolean BIG_ENDIAN = ByteOrder.nativeOrder() == ByteOrder.BIG_ENDIAN;
     private static final byte[] DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz".getBytes(StandardCharsets.ISO_8859_1);
     private static final short[] DECIMAL_PAIRS = digitPairs(10);
     private static final short[] HEX_PAIRS = digitPairs(16);
-    private static final long[] POWERS_OF_TEN = new long[20];
+    private static final @Unsigned long[] POWERS_OF_TEN = new long[DECIMAL_GROUP_DIGITS + 1];
     private static final byte[] ASCII_DIGITS = new byte[128];
+    // Unsigned 2^64 - 1 has this prefix followed by the digit 5.
     private static final long U64_DEC_LIMIT = 1_844_674_407_370_955_161L;
 
     static {
@@ -33,7 +36,7 @@ final class UText {
         }
     }
 
-    static final long TEN_POW_19 = POWERS_OF_TEN[19];
+    static final @Unsigned long TEN_POW_19 = POWERS_OF_TEN[DECIMAL_GROUP_DIGITS];
 
     private UText() {}
 
@@ -69,7 +72,7 @@ final class UText {
         return begin;
     }
 
-    static int parseDecimalDigit(char c, int index) {
+    private static int parseDecimalDigit(char c, int index) {
         int d = c - '0';
         if (d >= 0 && d <= 9) {
             return d;
@@ -77,7 +80,7 @@ final class UText {
         return parseUnicodeDigit(c, index, 10);
     }
 
-    static int parseDigit(char c, int index, int radix) {
+    private static int parseDigit(char c, int index, int radix) {
         if (c < 128) {
             int d = ASCII_DIGITS[c];
             if (d >= 0 && d < radix) {
@@ -96,195 +99,84 @@ final class UText {
         return digit;
     }
 
-    static int parseUnsignedInt(CharSequence s, int begin, int end, int radix) {
+    static int skipLeadingZeros(CharSequence s, int first, int end) {
+        while (first < end - 1 && s.charAt(first) == '0') {
+            first++;
+        }
+        return first;
+    }
+
+    static @Unsigned int parseUnsignedInt(CharSequence s, int begin, int end, int radix) {
         int first = firstDigitIndex(s, begin, end, radix);
         if (radix == 10) {
-            if (s instanceof String) {
-                return parseDecimalIntString((String) s, first, end);
+            if (end - first > 10) {
+                first = skipLeadingZeros(s, first, end);
             }
-            return parseDecimalIntSeq(s, first, end);
+            // Ten decimal digits always fit in a long. Check the width just once.
+            if (end - first <= 10) {
+                long value = parseDecimalGroup(s, first, end);
+                if ((value >>> Integer.SIZE) != 0L) {
+                    throw new NumberFormatException("Value exceeds unsigned int range");
+                }
+                return (int) value;
+            }
+        } else if (fitsInBits(end - first, radix, Integer.SIZE)) {
+            return (int) parseRadixGroup(s, first, end, radix);
         }
-        if (s instanceof String) {
-            return parseRadixIntString((String) s, first, end, radix);
-        }
-        return parseRadixIntSeq(s, first, end, radix);
+        return parseCheckedInt(s, first, end, radix);
     }
 
-    private static int parseDecimalIntString(String s, int first, int end) {
-        if (end - first > 9) {
-            while (first < end - 1 && s.charAt(first) == '0') {
-                first++;
-            }
-        }
-        int len = end - first;
-        if (len <= 9) {
-            int result = 0;
-            for (int i = first; i < end; i++) {
-                result = result * 10 + parseDecimalDigit(s.charAt(i), i);
-            }
-            return result;
-        }
-        if (len == 10) {
-            long result = 0L;
-            for (int i = first; i < end; i++) {
-                result = result * 10L + parseDecimalDigit(s.charAt(i), i);
-            }
-            if ((result & ~0xFFFF_FFFFL) != 0L) {
-                throw new NumberFormatException("Value exceeds unsigned int range");
-            }
-            return (int) result;
-        }
-        return parseDecimalIntSlow(s, first, end);
-    }
-
-    private static int parseDecimalIntSeq(CharSequence s, int first, int end) {
-        if (end - first > 9) {
-            while (first < end - 1 && s.charAt(first) == '0') {
-                first++;
-            }
-        }
-        int len = end - first;
-        if (len <= 9) {
-            int result = 0;
-            for (int i = first; i < end; i++) {
-                result = result * 10 + parseDecimalDigit(s.charAt(i), i);
-            }
-            return result;
-        }
-        if (len == 10) {
-            long result = 0L;
-            for (int i = first; i < end; i++) {
-                result = result * 10L + parseDecimalDigit(s.charAt(i), i);
-            }
-            if ((result & ~0xFFFF_FFFFL) != 0L) {
-                throw new NumberFormatException("Value exceeds unsigned int range");
-            }
-            return (int) result;
-        }
-        return parseDecimalIntSlow(s, first, end);
-    }
-
-    private static int parseDecimalIntSlow(CharSequence s, int first, int end) {
-        long result = 0L;
+    private static @Unsigned int parseCheckedInt(CharSequence s, int first, int end, int radix) {
+        long value = 0L;
         for (int i = first; i < end; i++) {
-            result = result * 10L + parseDecimalDigit(s.charAt(i), i);
-            if (result > 0xFFFF_FFFFL) {
+            value = value * radix + parseDigit(s.charAt(i), i, radix);
+            if ((value >>> Integer.SIZE) != 0L) {
                 throw new NumberFormatException("Value exceeds unsigned int range");
             }
         }
-        return (int) result;
+        return (int) value;
     }
 
-    private static int parseRadixIntString(String s, int first, int end, int radix) {
-        long result = 0L;
-        for (int i = first; i < end; i++) {
-            result = result * radix + parseDigit(s.charAt(i), i, radix);
-            if (result > 0xFFFF_FFFFL) {
-                throw new NumberFormatException("Value exceeds unsigned int range");
-            }
-        }
-        return (int) result;
-    }
-
-    private static int parseRadixIntSeq(CharSequence s, int first, int end, int radix) {
-        long result = 0L;
-        for (int i = first; i < end; i++) {
-            result = result * radix + parseDigit(s.charAt(i), i, radix);
-            if (result > 0xFFFF_FFFFL) {
-                throw new NumberFormatException("Value exceeds unsigned int range");
-            }
-        }
-        return (int) result;
-    }
-
-    static long parseUnsignedLong(CharSequence s, int begin, int end, int radix) {
+    static @Unsigned long parseUnsignedLong(CharSequence s, int begin, int end, int radix) {
         int first = firstDigitIndex(s, begin, end, radix);
         if (radix == 10) {
-            if (s instanceof String) {
-                return parseDecimalLongString((String) s, first, end);
-            }
-            return parseDecimalLongSeq(s, first, end);
+            return parseDecimalLong(s, first, end);
         }
-        if (s instanceof String) {
-            return parseRadixLongString((String) s, first, end, radix);
+        if (fitsInBits(end - first, radix, Long.SIZE)) {
+            return parseRadixGroup(s, first, end, radix);
         }
-        return parseRadixLongSeq(s, first, end, radix);
+        return parseCheckedLong(s, first, end, radix);
     }
 
-    private static long parseDecimalLongString(String s, int first, int end) {
-        if (end - first > 19) {
-            while (first < end - 1 && s.charAt(first) == '0') {
-                first++;
-            }
-        }
-        int len = end - first;
-        if (len <= 19) {
-            long result = 0L;
-            for (int i = first; i < end; i++) {
-                result = result * 10L + parseDecimalDigit(s.charAt(i), i);
-            }
-            return result;
-        }
-        if (len == 20) {
-            long result = 0L;
-            int last = end - 1;
-            for (int i = first; i < last; i++) {
-                result = result * 10L + parseDecimalDigit(s.charAt(i), i);
-            }
-            int digit = parseDecimalDigit(s.charAt(last), last);
-            if (UMath.gt(result, U64_DEC_LIMIT) || (result == U64_DEC_LIMIT && digit > 5)) {
-                throw new NumberFormatException("Value exceeds unsigned long range");
-            }
-            return result * 10L + digit;
-        }
-        return parseDecimalLongSlow(s, first, end);
+    private static boolean fitsInBits(int length, int radix, int bits) {
+        // A digit needs at most ceil(log2(radix)) bits. Widen before multiplying.
+        int bitsPerDigit = Integer.SIZE - Integer.numberOfLeadingZeros(radix - 1);
+        return (long) length * bitsPerDigit <= bits;
     }
 
-    private static long parseDecimalLongSeq(CharSequence s, int first, int end) {
-        if (end - first > 19) {
-            while (first < end - 1 && s.charAt(first) == '0') {
-                first++;
+    private static @Unsigned long parseDecimalLong(CharSequence s, int first, int end) {
+        if (end - first > DECIMAL_GROUP_DIGITS + 1) {
+            first = skipLeadingZeros(s, first, end);
+            if (end - first > DECIMAL_GROUP_DIGITS + 1) {
+                return parseCheckedLong(s, first, end, 10);
             }
         }
-        int len = end - first;
-        if (len <= 19) {
-            long result = 0L;
-            for (int i = first; i < end; i++) {
-                result = result * 10L + parseDecimalDigit(s.charAt(i), i);
-            }
-            return result;
+        if (end - first <= DECIMAL_GROUP_DIGITS) {
+            return parseDecimalGroup(s, first, end);
         }
-        if (len == 20) {
-            long result = 0L;
-            int last = end - 1;
-            for (int i = first; i < last; i++) {
-                result = result * 10L + parseDecimalDigit(s.charAt(i), i);
-            }
-            int digit = parseDecimalDigit(s.charAt(last), last);
-            if (UMath.gt(result, U64_DEC_LIMIT) || (result == U64_DEC_LIMIT && digit > 5)) {
-                throw new NumberFormatException("Value exceeds unsigned long range");
-            }
-            return result * 10L + digit;
+        @Unsigned long prefix = parseDecimalGroup(s, first, end - 1);
+        int digit = parseDecimalDigit(s.charAt(end - 1), end - 1);
+        if (UMath.gt(prefix, U64_DEC_LIMIT) || (prefix == U64_DEC_LIMIT && digit > 5)) {
+            throw new NumberFormatException("Value exceeds unsigned long range");
         }
-        return parseDecimalLongSlow(s, first, end);
+        return prefix * 10L + digit;
     }
 
-    private static long parseDecimalLongSlow(CharSequence s, int first, int end) {
-        long result = 0L;
-        for (int i = first; i < end; i++) {
-            int digit = parseDecimalDigit(s.charAt(i), i);
-            if (UMath.gt(result, U64_DEC_LIMIT) || (result == U64_DEC_LIMIT && digit > 5)) {
-                throw new NumberFormatException("Value exceeds unsigned long range");
-            }
-            result = result * 10L + digit;
-        }
-        return result;
-    }
-
-    private static long parseRadixLongString(String s, int first, int end, int radix) {
-        long limit = UMath.div(-1L, radix);
+    // Check each digit on longer inputs, which may include non-ASCII leading zeros.
+    private static @Unsigned long parseCheckedLong(CharSequence s, int first, int end, int radix) {
+        @Unsigned long limit = UMath.div(-1L, radix);
         int lastDigit = (int) (-1L - limit * radix);
-        long result = 0L;
+        @Unsigned long result = 0L;
         for (int i = first; i < end; i++) {
             int digit = parseDigit(s.charAt(i), i, radix);
             if (UMath.gt(result, limit) || (result == limit && digit > lastDigit)) {
@@ -295,35 +187,60 @@ final class UText {
         return result;
     }
 
-    private static long parseRadixLongSeq(CharSequence s, int first, int end, int radix) {
-        long limit = UMath.div(-1L, radix);
-        int lastDigit = (int) (-1L - limit * radix);
-        long result = 0L;
-        for (int i = first; i < end; i++) {
-            int digit = parseDigit(s.charAt(i), i, radix);
-            if (UMath.gt(result, limit) || (result == limit && digit > lastDigit)) {
-                throw new NumberFormatException("Value exceeds unsigned long range");
-            }
-            result = result * radix + digit;
+    // Callers bound each group to one limb. Specialize only the digit loops for String.
+    private static @Unsigned long parseDecimalGroup(String s, int begin, int end) {
+        @Unsigned long value = 0L;
+        for (int i = begin; i < end; i++) {
+            value = value * 10L + parseDecimalDigit(s.charAt(i), i);
         }
-        return result;
+        return value;
     }
 
-    static int decimalLength(int bits) {
+    static @Unsigned long parseDecimalGroup(CharSequence s, int begin, int end) {
+        if (s instanceof String) {
+            return parseDecimalGroup((String) s, begin, end);
+        }
+        @Unsigned long value = 0L;
+        for (int i = begin; i < end; i++) {
+            value = value * 10L + parseDecimalDigit(s.charAt(i), i);
+        }
+        return value;
+    }
+
+    private static @Unsigned long parseRadixGroup(String s, int begin, int end, int radix) {
+        @Unsigned long value = 0L;
+        for (int i = begin; i < end; i++) {
+            value = value * radix + parseDigit(s.charAt(i), i, radix);
+        }
+        return value;
+    }
+
+    static @Unsigned long parseRadixGroup(CharSequence s, int begin, int end, int radix) {
+        if (s instanceof String) {
+            return parseRadixGroup((String) s, begin, end, radix);
+        }
+        @Unsigned long value = 0L;
+        for (int i = begin; i < end; i++) {
+            value = value * radix + parseDigit(s.charAt(i), i, radix);
+        }
+        return value;
+    }
+
+    static int decimalLength(@Unsigned int bits) {
         // For e in [0, 31], floor(e * 1233 / 4096) equals floor(e * log10(2)).
         int exponent = Integer.SIZE - 1 - Integer.numberOfLeadingZeros(bits | 1);
         int digits = 1 + ((exponent * 1233) >>> 12);
         return UMath.ge(bits & 0xFFFF_FFFFL, POWERS_OF_TEN[digits]) ? digits + 1 : digits;
     }
 
-    static int decimalLength(long bits) {
+    static int decimalLength(@Unsigned long bits) {
         // For e in [0, 63], floor(e * 1233 / 4096) equals floor(e * log10(2)).
         int exponent = Long.SIZE - 1 - Long.numberOfLeadingZeros(bits | 1L);
         int digits = 1 + ((exponent * 1233) >>> 12);
         return UMath.ge(bits, POWERS_OF_TEN[digits]) ? digits + 1 : digits;
     }
 
-    static int writeDecimal(byte[] dst, int off, long value, int length) {
+    static int writeDecimal(byte[] dst, int off, @Unsigned long value, int length) {
         UMath.checkBounds(dst.length, off, length);
         writeDecimalDigits(dst, off, value, length);
         return length;
@@ -339,7 +256,7 @@ final class UText {
     }
 
     /** Writes exactly length digits, including leading zeros, to a checked range. */
-    static void writeDecimalDigits(byte[] dst, int off, long value, int length) {
+    static void writeDecimalDigits(byte[] dst, int off, @Unsigned long value, int length) {
         int pos = off + length;
         while (pos - off >= 8) {
             // 100,000,000 = 256 * 390,625. Shifting first keeps the dividend signed and non-negative.
@@ -370,7 +287,18 @@ final class UText {
         }
     }
 
-    private static long hex8Bytes(int x) {
+    /** Writes a multiple of eight binary digits to a checked range, including leading zeros. */
+    static void writeBinaryDigits(byte[] dst, int off, @Unsigned long bits, int length) {
+        for (int pos = off + length; pos > off; pos -= 8) {
+            // Copies nine bits apart put bits 7..0 at the top of successive little-endian bytes.
+            long spread = (bits & 0xFFL) * 0x8040_2010_0804_0201L;
+            long digits = ((spread >>> 7) & 0x0101_0101_0101_0101L) | 0x3030_3030_3030_3030L;
+            UMath.writeU64LE(dst, pos - 8, digits);
+            bits >>>= 8;
+        }
+    }
+
+    private static @Unsigned long hex8Bytes(@Unsigned int x) {
         long v = x & 0xFFFF_FFFFL;
         v = ((v << 16) | v) & 0x0000_FFFF_0000_FFFFL;
         v = ((v << 8) | v) & 0x00FF_00FF_00FF_00FFL;
@@ -379,40 +307,32 @@ final class UText {
         return v + 0x3030_3030_3030_3030L + (mask * 39L);
     }
 
-    static String fixedHexString(long bits, int digits) {
+    static String fixedHexString(@Unsigned long bits, int digits) {
         byte[] ascii = new byte[digits];
         writeHexDigits(ascii, 0, bits, digits);
         return new String(ascii, StandardCharsets.ISO_8859_1);
     }
 
-    static int writeFixedHex(byte[] dst, int off, long bits, int digits) {
+    static int writeFixedHex(byte[] dst, int off, @Unsigned long bits, int digits) {
         UMath.checkBounds(dst.length, off, digits);
         writeHexDigits(dst, off, bits, digits);
         return digits;
     }
 
-    static void writeHexDigits(byte[] dst, int off, long bits, int digits) {
-        if (digits == 16) {
-            UMath.writeU64BE(dst, off, hex8Bytes((int) (bits >>> 32)));
-            UMath.writeU64BE(dst, off + 8, hex8Bytes((int) bits));
-            return;
-        }
-        if (digits == 8) {
+    /** Writes one primitive width (2, 4, 8 or 16 digits) to a checked range. */
+    static void writeHexDigits(byte[] dst, int off, @Unsigned long bits, int digits) {
+        if (digits >= 8) {
+            if (digits == 16) {
+                UMath.writeU64BE(dst, off, hex8Bytes((int) (bits >>> 32)));
+                off += Long.BYTES;
+            }
             UMath.writeU64BE(dst, off, hex8Bytes((int) bits));
             return;
         }
         if (digits == 4) {
             UIntrinsics.writeU16NE(dst, off, HEX_PAIRS[((int) bits >>> 8) & 0xFF]);
-            UIntrinsics.writeU16NE(dst, off + 2, HEX_PAIRS[(int) bits & 0xFF]);
-            return;
+            off += Short.BYTES;
         }
-        if (digits == 2) {
-            UIntrinsics.writeU16NE(dst, off, HEX_PAIRS[(int) bits & 0xFF]);
-            return;
-        }
-        for (int i = off + digits - 2; i >= off; i -= 2) {
-            UIntrinsics.writeU16NE(dst, i, HEX_PAIRS[(int) bits & 0xFF]);
-            bits >>>= 8;
-        }
+        UIntrinsics.writeU16NE(dst, off, HEX_PAIRS[(int) bits & 0xFF]);
     }
 }

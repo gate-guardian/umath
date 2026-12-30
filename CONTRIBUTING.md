@@ -11,7 +11,7 @@ For implementation details, see [docs/architecture.md](docs/architecture.md); fo
 - `umath-lint/` — javac 17+ plugin checking signed operations on `@Unsigned` primitives
 - `build-logic/` — Shared Gradle convention plugins (`umath.java-conventions`, `umath.library-conventions`)
 - `gradle/libs.versions.toml` — Centralized dependency and plugin version catalog
-- `docs/` — Architecture internals and performance notes
+- `docs/` — Architecture internals, performance notes, and benchmarks
 
 ## Development Environment
 
@@ -50,14 +50,16 @@ When changing multi-release classes (`umath`) or annotation resolution (`umath-l
 
 ### Benchmarks
 
-Benchmarks live in `umath/src/jmh/java` and compile during `check`:
+Benchmarks live in `umath/src/jmh/java` and compile during `check`. Run the suite, filter by name, or inspect the available parameters with the JMH JAR.
 
 ```sh
 ./gradlew :umath:jmh
 ./gradlew :umath:jmh -PjmhInclude='U128Benchmark\..*'
+./gradlew :umath:jmhJar
+java -jar umath/build/libs/*-jmh.jar -lp
 ```
 
-Before proposing micro-optimizations, read **Rejected Optimizations (Do Not Re-introduce)** in [docs/performance.md](docs/performance.md). Back every performance PR with before/after JMH results (`-prof gc`).
+See the [benchmark guide](docs/benchmarks.md) for workload sizes, comparisons, and commands. The Gradle task writes `umath/build/results/jmh/results.txt`. Before proposing micro-optimizations, read the [rejected optimizations](docs/performance.md#rejected-optimizations-do-not-re-introduce). Back every performance PR with before/after JMH results (`-prof gc`).
 
 ## Commits and Releases
 

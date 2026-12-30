@@ -51,116 +51,53 @@ class UMathLintTest {
     }
 
     @Test
-    void detectsAllFiveMisuseRules() throws IOException {
+    void autoStartsAndReportsAllFiveRulesAsErrors() throws IOException {
         String source = """
             import dev.gateguardian.umath.Unsigned;
 
             class Bad {
                 @Unsigned int field = -1;
 
-                boolean cmp(@Unsigned int a, @Unsigned int b) {
-                    return a < b;
-                }
+                boolean cmp(@Unsigned int a, @Unsigned int b) { return a < b; }
+                int divide(@Unsigned int a, int b) { return a / b; }
+                int remainder(@Unsigned int a, int b) { return a % b; }
+                int shift(@Unsigned int a) { return a >> 1; }
+                int byteUshr(@Unsigned byte a) { return a >>> 1; }
 
-                int divide(@Unsigned int a, int b) {
-                    return a / b;
-                }
-
-                int remainder(@Unsigned int a, int b) {
-                    return a % b;
-                }
-
-                int divAssign(@Unsigned int a) {
+                void assignments(@Unsigned int a, @Unsigned byte[] arr) {
                     a /= 2;
-                    return a;
-                }
-
-                int shift(@Unsigned int a) {
-                    return a >> 1;
-                }
-
-                int shiftAssign(@Unsigned int a) {
                     a >>= 1;
-                    return a;
-                }
-
-                int byteUshr(@Unsigned byte a) {
-                    return a >>> 1;
-                }
-
-                long widenLocal(@Unsigned int a) {
-                    long x = a;
-                    return x;
-                }
-
-                long widenReturn(@Unsigned int a) {
-                    return a;
-                }
-
-                long widenField() {
-                    return field;
-                }
-
-                long widenArray(@Unsigned byte[] arr) {
-                    int x = arr[0];
-                    return x;
-                }
-
-                long widenArg(@Unsigned int a) {
-                    return Math.abs((long) a);
-                }
-
-                long widenCall(@Unsigned int a) {
-                    return takeLong(a);
-                }
-
-                long takeLong(long v) {
-                    return v;
-                }
-
-                String concat(@Unsigned long a) {
-                    return "val=" + a;
-                }
-
-                String concatAssign(@Unsigned int a) {
+                    long widened = a;
+                    int element = arr[0];
                     String s = "x=";
                     s += a;
-                    return s;
                 }
 
-                String valueOf(@Unsigned long a) {
-                    return String.valueOf(a);
-                }
+                long widenReturn(@Unsigned int a) { return a; }
+                long widenField() { return field; }
+                long widenCall(@Unsigned int a) { return takeLong(a); }
+                long takeLong(long v) { return v; }
+                long explicitCast(@Unsigned int a) { return Math.abs((long) a); }
+
+                String concat(@Unsigned long a) { return "val=" + a; }
+                String valueOf(@Unsigned long a) { return String.valueOf(a); }
             }
             """;
 
-        CompileResult res = compile("Bad", source, "-Xplugin:UMathLint");
+        CompileResult res = compile("Bad", source);
         assertFalse(res.success(), "Expected compilation errors");
         for (String suggestion : List.of("UMath.lt or UMath.compare", "UMath.div.", "UMath.rem.")) {
             assertTrue(
                     res.diagnostics().stream().anyMatch(d -> d.getMessage(null).contains(suggestion)),
                     "Missing suggestion " + suggestion);
         }
+        String diagnostics = res.diagnostics().toString();
+        assertEquals(1, res.countRule(UMathLintScanner.RULE_SIGNED_COMPARISON, Diagnostic.Kind.ERROR), diagnostics);
+        assertEquals(3, res.countRule(UMathLintScanner.RULE_SIGNED_DIVISION, Diagnostic.Kind.ERROR), diagnostics);
+        assertEquals(3, res.countRule(UMathLintScanner.RULE_SIGNED_RIGHT_SHIFT, Diagnostic.Kind.ERROR), diagnostics);
         assertEquals(
-                1,
-                res.countRule(UMathLintScanner.RULE_SIGNED_COMPARISON, Diagnostic.Kind.ERROR),
-                res.diagnostics().toString());
-        assertEquals(
-                3,
-                res.countRule(UMathLintScanner.RULE_SIGNED_DIVISION, Diagnostic.Kind.ERROR),
-                res.diagnostics().toString());
-        assertEquals(
-                3,
-                res.countRule(UMathLintScanner.RULE_SIGNED_RIGHT_SHIFT, Diagnostic.Kind.ERROR),
-                res.diagnostics().toString());
-        assertEquals(
-                5,
-                res.countRule(UMathLintScanner.RULE_IMPLICIT_SIGN_EXTENSION, Diagnostic.Kind.ERROR),
-                res.diagnostics().toString());
-        assertEquals(
-                3,
-                res.countRule(UMathLintScanner.RULE_SIGNED_STRING_CONCAT, Diagnostic.Kind.ERROR),
-                res.diagnostics().toString());
+                5, res.countRule(UMathLintScanner.RULE_IMPLICIT_SIGN_EXTENSION, Diagnostic.Kind.ERROR), diagnostics);
+        assertEquals(3, res.countRule(UMathLintScanner.RULE_SIGNED_STRING_CONCAT, Diagnostic.Kind.ERROR), diagnostics);
     }
 
     @Test
@@ -353,6 +290,39 @@ class UMathLintTest {
     }
 
     @Test
+    void distinguishesDeclarationsAndSuppressionAtRepeatedUses() throws IOException {
+        String source = """
+            import dev.gateguardian.umath.Unsigned;
+            class Uses {
+                @Unsigned int value;
+                @Unsigned byte[] bytes;
+
+                void check(int value, byte[] bytes) {
+                    boolean signed = value < 0 || value > 10;
+                    @SuppressWarnings("umath") boolean ignored = this.value < 0;
+                    boolean unsigned = this.value < 0 || this.value > 10;
+                    int signedByte = bytes[0];
+                    int unsignedByte = this.bytes[0];
+                    int another = this.bytes[1];
+                }
+
+                int signed(int value) { return value / 2; }
+                int unsigned(@Unsigned int value) { return value / 2; }
+            }
+            """;
+        CompileResult result = compile("Uses", source, "-Xplugin:UMathLint warn");
+        String diagnostics = result.diagnostics().toString();
+        assertTrue(result.success(), diagnostics);
+        assertEquals(
+                2, result.countRule(UMathLintScanner.RULE_SIGNED_COMPARISON, Diagnostic.Kind.WARNING), diagnostics);
+        assertEquals(
+                2,
+                result.countRule(UMathLintScanner.RULE_IMPLICIT_SIGN_EXTENSION, Diagnostic.Kind.WARNING),
+                diagnostics);
+        assertEquals(1, result.countRule(UMathLintScanner.RULE_SIGNED_DIVISION, Diagnostic.Kind.WARNING), diagnostics);
+    }
+
+    @Test
     void checksWideningInAssignmentsArraysAndVarargs() throws IOException {
         String source = """
             import dev.gateguardian.umath.Unsigned;
@@ -413,21 +383,5 @@ class UMathLintTest {
                 result.diagnostics().stream()
                         .filter(d -> d.getKind() == Diagnostic.Kind.ERROR)
                         .count());
-    }
-
-    @Test
-    void autoStartsFromProcessorPathWithoutFlags() throws IOException {
-        String source = """
-            import dev.gateguardian.umath.Unsigned;
-
-            class AutoStart {
-                String bad(@Unsigned int a) {
-                    return "x=" + a;
-                }
-            }
-            """;
-        CompileResult res = compile("AutoStart", source);
-        assertFalse(res.success(), "autoStart plugin should fail compilation");
-        assertEquals(1, res.countRule(UMathLintScanner.RULE_SIGNED_STRING_CONCAT, Diagnostic.Kind.ERROR));
     }
 }
